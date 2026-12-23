@@ -1,4 +1,4 @@
-// 略図プリセット160種（PC版 mamezu_presets.js の UNIQUE_PRESETS_160 と
+// 略図プリセット316種（既存160種はPC版 mamezu_presets.js の UNIQUE_PRESETS_160 と
 // buildPresetObjectsUnique の shape 生成ロジックを DrawEl へ移植）。
 // 座標は PC版の作図空間（おおむね x:40-840 / y:42-515）を origin だけ平行移動して返す。
 import { uid, type DrawEl, type FlowNode } from "./types";
@@ -14,6 +14,19 @@ export interface PresetDef {
 }
 
 export const PRESET_CATEGORIES: { id: string; label: string }[] = [
+  { id: "demo", label: "解体・撤去手順" },
+  { id: "crane_work", label: "クレーン・玉掛け" },
+  { id: "scaffold_work", label: "足場・仮設" },
+  { id: "elec_work", label: "電気・配線・LOTO" },
+  { id: "pipe_work", label: "配管・バルブ" },
+  { id: "ky", label: "KY・安全確認" },
+  { id: "process", label: "工程・段取り" },
+  { id: "carry", label: "搬入・搬出・台車" },
+  { id: "check", label: "点検・チェック" },
+  { id: "emerg", label: "緊急時対応" },
+  { id: "org", label: "組織・体制" },
+  { id: "mat", label: "資材・数量" },
+  { id: "weather", label: "天気・季節対応" },
   { id: "foundation", label: "基礎・地盤・杭" },
   { id: "rc", label: "RC躯体・配筋" },
   { id: "steel", label: "鉄骨・溶接・金物" },
@@ -31,6 +44,8 @@ interface PresetRaw {
   desc: string;
   shape: string;
   note: string;
+  steps?: string[];
+  items?: string[];
 }
 
 const PRESET_RAW: PresetRaw[] = [
@@ -195,11 +210,167 @@ const PRESET_RAW: PresetRaw[] = [
   { key: "cs_18", cat: "civil_safety", name: "158. 架空電線・高圧線近接作業離隔距離", desc: "防護管装着・監視員配置・ブーム制限", shape: "ceiling", note: "高圧線離隔距離確保・監視員配置" },
   { key: "cs_19", cat: "civil_safety", name: "159. 境界杭復元・引照点（控え杭）測量", desc: "2方向以上の引照点距離・角度記録", shape: "plan", note: "境界杭引照点2点以上確保" },
   { key: "cs_20", cat: "civil_safety", name: "160. 仮設階段・昇降設備・手すり幅木設置", desc: "勾配角度・踊り場設置・滑り止め", shape: "stair", note: "昇降階段手すり・滑り止め確認" },
+  {"key": "dm_01", "cat": "demo", "name": "161. 解体工事 全体フロー", "desc": "解体 手順 段取り 全体", "shape": "flow_v", "note": "上から順に解体・搬出", "steps": ["事前調査・届出", "仮設・養生", "解体・撤去", "分別・搬出", "整地・完了確認"]},
+  {"key": "dm_02", "cat": "demo", "name": "162. 内装解体 手順フロー", "desc": "内装 解体 手順", "shape": "flow_v", "note": "天井→壁→床の順", "steps": ["養生・区画", "天井・照明撤去", "壁・建具撤去", "床仕上げ撤去", "清掃・搬出"]},
+  {"key": "dm_03", "cat": "demo", "name": "163. スラブ ブレーカーはつり手順", "desc": "スラブ ブレーカー はつり ガラ", "shape": "breaker_slab", "note": "粉じん・飛散対策"},
+  {"key": "dm_04", "cat": "demo", "name": "164. ガラ袋詰め・搬出フロー", "desc": "ガラ 袋詰め 搬出 分別", "shape": "flow_v", "note": "詰め過ぎ・腰注意", "steps": ["はつり・集積", "分別（鉄・コン）", "袋詰め", "台車で搬出", "集積場へ"]},
+  {"key": "dm_05", "cat": "demo", "name": "165. ホイストクレーン レール撤去手順", "desc": "ホイスト レール 撤去 出し", "shape": "crane_side", "note": "合図者1人・後ろ確認"},
+  {"key": "dm_06", "cat": "demo", "name": "166. 長尺物 撤去・出し動線図", "desc": "長尺物 出し 動線 旋回", "shape": "route_plan", "note": "旋回範囲に人なし"},
+  {"key": "dm_07", "cat": "demo", "name": "167. 鉄骨部材 切断・撤去手順", "desc": "鉄骨 切断 溶断 撤去", "shape": "flow_v", "note": "火花養生・消火器", "steps": ["玉掛け・保持", "切断", "吊り下ろし", "搬出", "火気確認"]},
+  {"key": "dm_08", "cat": "demo", "name": "168. 配管撤去 手順（閉止・排水）", "desc": "配管 撤去 閉止 排水", "shape": "flow_v", "note": "残圧・残水確認", "steps": ["バルブ閉止", "排水・圧抜き", "切断・撤去", "開口部閉塞", "復旧確認"]},
+  {"key": "dm_09", "cat": "demo", "name": "169. 電気設備 撤去・絶縁手順", "desc": "電気 撤去 絶縁 停電", "shape": "flow_v", "note": "検電してから作業", "steps": ["停電・施錠", "検電", "配線撤去", "端末処理", "絶縁確認"]},
+  {"key": "dm_10", "cat": "demo", "name": "170. 天井ボード 撤去と落下防止", "desc": "天井 ボード 落下 撤去", "shape": "section", "note": "下に人を入れない"},
+  {"key": "dm_11", "cat": "demo", "name": "171. 壁解体 倒壊方向と立入禁止", "desc": "壁 解体 倒壊 立入禁止", "shape": "zone_plan", "note": "倒れる側に立たない"},
+  {"key": "dm_12", "cat": "demo", "name": "172. 開口部 養生と落下防止ネット", "desc": "開口 養生 ネット 落下", "shape": "opening", "note": "フタ固定・表示"},
+  {"key": "dm_13", "cat": "demo", "name": "173. 粉じん対策 散水・集じん配置", "desc": "粉じん 散水 集じん 防じん", "shape": "plan", "note": "防じんマスク着用"},
+  {"key": "dm_14", "cat": "demo", "name": "174. 騒音・振動 作業時間帯の段取り", "desc": "騒音 振動 時間帯 近隣", "shape": "timeline", "note": "近隣への配慮", "items": ["ブレーカー", "切断", "搬出", "清掃"]},
+  {"key": "dm_15", "cat": "demo", "name": "175. アスベスト含有材 事前確認フロー", "desc": "アスベスト 事前調査 届出", "shape": "flow_v", "note": "調査結果を掲示", "steps": ["事前調査", "届出・掲示", "隔離・養生", "除去・袋詰め", "完了検査"]},
+  {"key": "dm_16", "cat": "demo", "name": "176. 解体材 分別集積場 レイアウト", "desc": "分別 集積場 レイアウト ヤード", "shape": "grid_plan", "note": "品目ごとに区画"},
+  {"key": "cr_01", "cat": "crane_work", "name": "177. ホイストクレーン 荷受け手順", "desc": "ホイスト 荷受け 手順", "shape": "flow_v", "note": "荷の横に立つ", "steps": ["合図確認", "吊り上げ", "旋回・移動", "荷受け・設置", "玉外し・後ろ確認"]},
+  {"key": "cr_02", "cat": "crane_work", "name": "178. 玉掛け 基本チェック", "desc": "玉掛け チェック ワイヤー", "shape": "checklist", "note": "使用前点検", "items": ["ワイヤー・スリング損傷なし", "シャックル・フック確認", "重心位置の確認", "吊り角度60°以内", "介錯ロープ準備", "合図者の決定"]},
+  {"key": "cr_03", "cat": "crane_work", "name": "179. 長尺物 2点吊り・重心位置", "desc": "長尺物 2点吊り 重心 鉄柱", "shape": "crane_side", "note": "重心を挟んで吊る"},
+  {"key": "cr_04", "cat": "crane_work", "name": "180. 吊り荷 旋回範囲 立入禁止図", "desc": "旋回範囲 立入禁止 吊り荷", "shape": "zone_plan", "note": "旋回範囲に入らない"},
+  {"key": "cr_05", "cat": "crane_work", "name": "181. 合図者・玉掛け・誘導 役割分担", "desc": "合図 玉掛け 誘導 役割", "shape": "org", "note": "合図は1人から", "items": ["合図者", "玉掛け", "誘導・周囲確認", "荷受け"]},
+  {"key": "cr_06", "cat": "crane_work", "name": "182. クレーン作業 風速確認フロー", "desc": "クレーン 風速 中止基準", "shape": "flow_v", "note": "強風時は中止", "steps": ["風速確認", "荷の振れ確認", "作業可否判断", "中止・待機"]},
+  {"key": "cr_07", "cat": "crane_work", "name": "183. ワイヤーロープ 点検・廃棄基準", "desc": "ワイヤー 点検 廃棄 素線切れ", "shape": "checklist", "note": "素線切れ・摩耗確認", "items": ["素線切れ本数", "摩耗・腐食", "キンク・変形", "端末金具の緩み", "色標・点検記録"]},
+  {"key": "cr_08", "cat": "crane_work", "name": "184. スリングベルト 使用前確認", "desc": "スリング ベルト 点検", "shape": "checklist", "note": "切れ・ほつれ確認", "items": ["切れ・ほつれなし", "縫い目・タグ確認", "定格荷重の確認", "角当て使用", "保管状態"]},
+  {"key": "cr_09", "cat": "crane_work", "name": "185. シャックル・フック 外れ止め確認", "desc": "シャックル フック 外れ止め", "shape": "checklist", "note": "外れ止め装置確認", "items": ["外れ止め作動", "ピン・ボルト緩み", "変形・摩耗", "定格荷重表示"]},
+  {"key": "cr_10", "cat": "crane_work", "name": "186. 荷受け 立ち位置（荷の横）", "desc": "荷受け 立ち位置 横 挟まれ", "shape": "zone_plan", "note": "荷と壁の間に入らない"},
+  {"key": "cr_11", "cat": "crane_work", "name": "187. 鉄柱 移動・仮置き手順", "desc": "鉄柱 移動 仮置き 転がり", "shape": "flow_v", "note": "転がり防止・枕木", "steps": ["玉掛け", "移動", "枕木へ仮置き", "転がり止め", "安定確認"]},
+  {"key": "cr_12", "cat": "crane_work", "name": "188. クレーン 定期自主検査チェック", "desc": "クレーン 自主検査 点検", "shape": "checklist", "note": "月次・年次点検", "items": ["ワイヤー・フック", "ブレーキ・リミット", "走行・横行", "警報・表示", "点検記録"]},
+  {"key": "cr_13", "cat": "crane_work", "name": "189. 玉掛け資格・作業者確認表", "desc": "玉掛け 資格 作業者", "shape": "checklist", "note": "有資格者で作業", "items": ["玉掛け技能講習修了", "クレーン運転資格", "合図者の指名", "作業計画の周知"]},
+  {"key": "cr_14", "cat": "crane_work", "name": "190. 地切り・試し吊り 確認手順", "desc": "地切り 試し吊り バランス", "shape": "flow_v", "note": "10cm浮かせて確認", "steps": ["地切り", "バランス確認", "玉掛け直し", "本吊り"]},
+  {"key": "sc_01", "cat": "scaffold_work", "name": "191. 枠組足場 組立手順フロー", "desc": "足場 組立 手順 枠組", "shape": "flow_v", "note": "上から順に組立", "steps": ["基礎・ジャッキ", "建枠・筋交い", "布板・手すり", "壁つなぎ", "点検・使用開始"]},
+  {"key": "sc_02", "cat": "scaffold_work", "name": "192. 足場 解体手順（上から）", "desc": "足場 解体 上から 手順", "shape": "flow_v", "note": "投げ下ろし禁止", "steps": ["手すり・布板撤去", "建枠解体", "部材荷下ろし", "整理・搬出"]},
+  {"key": "sc_03", "cat": "scaffold_work", "name": "193. 足場 点検チェックリスト", "desc": "足場 点検 チェック", "shape": "checklist", "note": "作業開始前点検", "items": ["布板・手すり・幅木", "壁つなぎ・筋交い", "昇降設備", "落下物・整理整頓", "点検票の掲示"]},
+  {"key": "sc_04", "cat": "scaffold_work", "name": "194. 移動式足場（ローリングタワー）安全", "desc": "ローリングタワー 移動式足場", "shape": "scaffold", "note": "乗ったまま移動禁止"},
+  {"key": "sc_05", "cat": "scaffold_work", "name": "195. 脚立作業 安全ルール図", "desc": "脚立 天板 禁止 安全", "shape": "stair", "note": "天板に乗らない"},
+  {"key": "sc_06", "cat": "scaffold_work", "name": "196. 仮設通路・昇降階段 配置図", "desc": "仮設通路 昇降 階段 配置", "shape": "route_plan", "note": "通路幅・手すり確保"},
+  {"key": "sc_07", "cat": "scaffold_work", "name": "197. 開口部 手すり・幅木・フタ養生", "desc": "開口 手すり 幅木 フタ", "shape": "handrail", "note": "二段手すり＋幅木"},
+  {"key": "sc_08", "cat": "scaffold_work", "name": "198. 親綱・安全帯 フック掛け位置", "desc": "親綱 安全帯 ハーネス フック", "shape": "handrail", "note": "腰より高い位置へ"},
+  {"key": "sc_09", "cat": "scaffold_work", "name": "199. 仮囲い・ゲート・誘導員配置", "desc": "仮囲い ゲート 誘導員", "shape": "route_plan", "note": "歩行者優先"},
+  {"key": "sc_10", "cat": "scaffold_work", "name": "200. 仮設電気 コード配線・養生", "desc": "仮設電気 コード 養生 転倒", "shape": "piping", "note": "通路横断は養生"},
+  {"key": "sc_11", "cat": "scaffold_work", "name": "201. 照明・投光器 配置と照度確認", "desc": "照明 投光器 照度 暗所", "shape": "plan", "note": "足元が見える明るさ"},
+  {"key": "sc_12", "cat": "scaffold_work", "name": "202. 養生シート・防音シート 張り手順", "desc": "養生シート 防音 張り", "shape": "flow_v", "note": "隙間・めくれ確認", "steps": ["下地確認", "シート張り", "固定・結束", "隙間点検"]},
+  {"key": "ew_01", "cat": "elec_work", "name": "203. 停電作業 LOTO手順", "desc": "LOTO ロックアウト 停電 施錠", "shape": "flow_v", "note": "施錠・表示・検電", "steps": ["停電", "施錠・タグ付け", "検電", "作業", "復電・確認"]},
+  {"key": "ew_02", "cat": "elec_work", "name": "204. 分電盤 ブレーカー回路確認図", "desc": "分電盤 ブレーカー 回路", "shape": "panel_box", "note": "回路名表示を確認"},
+  {"key": "ew_03", "cat": "elec_work", "name": "205. 検電・絶縁測定 手順", "desc": "検電 絶縁測定 テスター", "shape": "flow_v", "note": "検電器の動作確認", "steps": ["検電器確認", "検電", "絶縁測定", "記録"]},
+  {"key": "ew_04", "cat": "elec_work", "name": "206. 仮設配線 コードリール使用ルール", "desc": "コードリール ドラム 全引き出し", "shape": "checklist", "note": "巻いたまま使用禁止", "items": ["コード全引き出し", "漏電遮断器確認", "コード損傷なし", "水濡れ防止"]},
+  {"key": "ew_05", "cat": "elec_work", "name": "207. 電動工具 使用前点検", "desc": "電動工具 点検 グラインダー", "shape": "checklist", "note": "カバー・コード確認", "items": ["カバー・砥石確認", "コード・プラグ損傷", "スイッチ動作", "保護具着用"]},
+  {"key": "ew_06", "cat": "elec_work", "name": "208. グラインダー 火花・飛散対策", "desc": "グラインダー 火花 飛散 切断", "shape": "zone_plan", "note": "火花の先に人・物なし"},
+  {"key": "ew_07", "cat": "elec_work", "name": "209. 溶接作業 火気養生・消火器配置", "desc": "溶接 火気 消火器 養生", "shape": "zone_plan", "note": "消火器を手元に"},
+  {"key": "ew_08", "cat": "elec_work", "name": "210. 配線ルート・ケーブルラック図", "desc": "配線 ケーブルラック ルート", "shape": "piping", "note": "支持間隔・離隔"},
+  {"key": "ew_09", "cat": "elec_work", "name": "211. 接地（アース）確認チェック", "desc": "接地 アース 抵抗", "shape": "checklist", "note": "接地線の接続確認", "items": ["接地線接続", "端子緩みなし", "接地抵抗測定", "表示確認"]},
+  {"key": "ew_10", "cat": "elec_work", "name": "212. 感電防止 保護具・絶縁工具", "desc": "感電 保護具 絶縁手袋", "shape": "checklist", "note": "絶縁用保護具", "items": ["絶縁手袋・靴", "絶縁工具", "検電器", "作業者資格"]},
+  {"key": "ew_11", "cat": "elec_work", "name": "213. 停電範囲・関係者周知フロー", "desc": "停電 範囲 周知 連絡", "shape": "flow_v", "note": "関係先へ事前連絡", "steps": ["停電範囲確認", "関係者へ周知", "停電実施", "復電連絡"]},
+  {"key": "ew_12", "cat": "elec_work", "name": "214. 照明器具 交換・高所作業手順", "desc": "照明 交換 高所 脚立", "shape": "flow_v", "note": "停電してから交換", "steps": ["停電・検電", "脚立・足場準備", "器具交換", "点灯確認"]},
+  {"key": "pp_01", "cat": "pipe_work", "name": "215. バルブ開閉・施錠（LOTO）図", "desc": "バルブ 施錠 LOTO 開閉", "shape": "valve_line", "note": "閉止・施錠・表示"},
+  {"key": "pp_02", "cat": "pipe_work", "name": "216. 配管 圧力・残水抜き手順", "desc": "配管 圧抜き 排水 残圧", "shape": "flow_v", "note": "圧力ゼロ確認", "steps": ["バルブ閉止", "ドレン開放", "圧力計ゼロ確認", "切断・作業"]},
+  {"key": "pp_03", "cat": "pipe_work", "name": "217. 配管ルート・勾配確認図", "desc": "配管 ルート 勾配 排水", "shape": "slope_pipe", "note": "勾配1/100確認"},
+  {"key": "pp_04", "cat": "pipe_work", "name": "218. フランジ接続 ボルト締付手順", "desc": "フランジ ボルト 締付 対角", "shape": "flow_v", "note": "対角に均等締付", "steps": ["ガスケット確認", "仮締め", "対角本締め", "漏れ確認"]},
+  {"key": "pp_05", "cat": "pipe_work", "name": "219. 配管支持・吊りバンド間隔図", "desc": "配管 支持 吊りバンド", "shape": "ceiling", "note": "支持間隔を確認"},
+  {"key": "pp_06", "cat": "pipe_work", "name": "220. バルブ一覧・開閉状態表", "desc": "バルブ 一覧 開閉 状態", "shape": "checklist", "note": "開閉状態を記録", "items": ["バルブ番号", "開・閉の状態", "施錠の有無", "確認者・日時"]},
+  {"key": "pp_07", "cat": "pipe_work", "name": "221. 漏水・漏れ確認チェック", "desc": "漏水 漏れ 確認 圧力", "shape": "checklist", "note": "通水・加圧確認", "items": ["継手部漏れなし", "バルブ部漏れなし", "圧力保持確認", "周囲濡れ確認"]},
+  {"key": "pp_08", "cat": "pipe_work", "name": "222. ポンプ・槽 周辺作業手順", "desc": "ポンプ 槽 作業 排水", "shape": "flow_v", "note": "回転部に注意", "steps": ["停止・施錠", "排水・清掃", "作業", "試運転確認"]},
+  {"key": "pp_09", "cat": "pipe_work", "name": "223. ピット内作業 酸欠・換気手順", "desc": "ピット 酸欠 換気 測定", "shape": "flow_v", "note": "入坑前に濃度測定", "steps": ["換気開始", "酸素・硫化水素測定", "監視員配置", "入坑・作業", "退坑確認"]},
+  {"key": "pp_10", "cat": "pipe_work", "name": "224. 配管切断 火花・残水対策", "desc": "配管 切断 火花 残水", "shape": "zone_plan", "note": "残水・火花対策"},
+  {"key": "pp_11", "cat": "pipe_work", "name": "225. 保温・ラッキング 撤去手順", "desc": "保温 ラッキング 撤去 粉じん", "shape": "flow_v", "note": "粉じん対策", "steps": ["養生", "保温材撤去", "袋詰め", "清掃"]},
+  {"key": "pp_12", "cat": "pipe_work", "name": "226. 排水溝・桝 清掃と詰まり確認", "desc": "排水溝 桝 清掃 詰まり", "shape": "manhole", "note": "流れを確認"},
+  {"key": "ky_01", "cat": "ky", "name": "227. 朝礼・KY 進行フロー", "desc": "朝礼 KY 進行 手順", "shape": "flow_v", "note": "全員で指差し呼称", "steps": ["体調確認", "作業内容説明", "危険予知", "対策・目標決定", "指差し呼称"]},
+  {"key": "ky_02", "cat": "ky", "name": "228. KY 4M分析（人・物・環境・管理）", "desc": "KY 4M 分析 危険予知", "shape": "matrix2x2", "note": "4つの視点で洗い出し", "items": ["Man（人）", "Machine（物）", "Media（環境）", "Management（管理）"]},
+  {"key": "ky_03", "cat": "ky", "name": "229. ヒヤリ・ハット 報告フロー", "desc": "ヒヤリ ハット 報告", "shape": "flow_v", "note": "小さな気づきを報告", "steps": ["発生・気づき", "職長へ報告", "原因・対策検討", "共有・掲示"]},
+  {"key": "ky_04", "cat": "ky", "name": "230. 指差し呼称 基本動作図", "desc": "指差し呼称 基本 動作", "shape": "checklist", "note": "声に出して確認", "items": ["対象を指差す", "声に出す", "耳で聞く", "行動する"]},
+  {"key": "ky_05", "cat": "ky", "name": "231. 作業前 点検・確認チェック", "desc": "作業前 点検 確認 チェック", "shape": "checklist", "note": "作業開始前確認", "items": ["足元・通路", "工具・機械", "保護具", "周囲の人・物", "合図・連絡方法"]},
+  {"key": "ky_06", "cat": "ky", "name": "232. 転倒防止 足元・通路チェック", "desc": "転倒 足元 通路 コード", "shape": "checklist", "note": "コード・段差・濡れ", "items": ["コード横断なし", "段差・つまずき", "濡れた床・油", "照明の明るさ", "通路の整理整頓"]},
+  {"key": "ky_07", "cat": "ky", "name": "233. 台車搬送 安全チェック", "desc": "台車 搬送 動線 誘導", "shape": "cart", "note": "前を見て押す"},
+  {"key": "ky_08", "cat": "ky", "name": "234. 長尺物 運搬・旋回チェック", "desc": "長尺物 運搬 旋回 後ろ", "shape": "checklist", "note": "旋回範囲確認", "items": ["後ろ・周囲確認", "誘導者の配置", "経路・置き場確認", "声かけ・合図", "足元確認"]},
+  {"key": "ky_09", "cat": "ky", "name": "235. 新規入場者 教育・確認フロー", "desc": "新規入場 教育 受入", "shape": "flow_v", "note": "入場前に教育", "steps": ["書類確認", "現場ルール説明", "危険箇所案内", "保護具確認"]},
+  {"key": "ky_10", "cat": "ky", "name": "236. 熱中症 予防・対応フロー", "desc": "熱中症 予防 対応 水分", "shape": "flow_v", "note": "こまめな水分・塩分", "steps": ["水分・塩分補給", "休憩・日陰", "体調確認", "異常時は救急"]},
+  {"key": "ky_11", "cat": "ky", "name": "237. 体調確認・朝の健康チェック", "desc": "体調 健康 チェック 朝", "shape": "checklist", "note": "無理をしない", "items": ["睡眠・疲労", "発熱・体調不良", "服薬・飲酒", "朝食・水分"]},
+  {"key": "ky_12", "cat": "ky", "name": "238. 保護具 着用チェック表", "desc": "保護具 ヘルメット 安全帯", "shape": "checklist", "note": "作業に合った保護具", "items": ["ヘルメット", "安全帯・ハーネス", "保護メガネ・マスク", "手袋・安全靴", "耳栓（騒音作業）"]},
+  {"key": "ky_13", "cat": "ky", "name": "239. 作業手順書 作成フロー", "desc": "作業手順書 作成 手順", "shape": "flow_v", "note": "手順と危険を明記", "steps": ["作業分解", "危険の洗い出し", "対策の決定", "周知・教育"]},
+  {"key": "ky_14", "cat": "ky", "name": "240. リスクアセスメント 評価マトリクス", "desc": "リスクアセスメント 評価 優先度", "shape": "matrix2x2", "note": "可能性×重大性", "items": ["可能性：高", "重大性：大", "可能性：低", "重大性：小"]},
+  {"key": "ky_15", "cat": "ky", "name": "241. 安全パトロール 指摘・是正フロー", "desc": "パトロール 指摘 是正", "shape": "flow_v", "note": "是正まで確認", "steps": ["巡視・指摘", "是正指示", "是正実施", "確認・記録"]},
+  {"key": "ky_16", "cat": "ky", "name": "242. 昼の再KY 30秒チェック", "desc": "昼 再KY 30秒 チェック", "shape": "checklist", "note": "午後の作業前に", "items": ["足元よし", "後ろよし", "動線よし", "体調よし"]},
+  {"key": "pr_01", "cat": "process", "name": "243. 1日の作業段取りフロー", "desc": "段取り 1日 工程 朝礼", "shape": "flow_v", "note": "朝礼から片付けまで", "steps": ["朝礼・KY", "作業開始", "昼の再KY", "作業・片付け", "終礼・報告"]},
+  {"key": "pr_02", "cat": "process", "name": "244. 週間工程 バーチャート雛形", "desc": "週間 工程 バーチャート", "shape": "timeline", "note": "曜日ごとに計画", "items": ["月：準備", "火：解体", "水：搬出", "木：確認", "金：片付け"]},
+  {"key": "pr_03", "cat": "process", "name": "245. 作業順序 ネットワーク図雛形", "desc": "ネットワーク 工程 順序", "shape": "flow_h", "note": "先行作業を明確に", "steps": ["準備", "解体", "搬出", "確認"]},
+  {"key": "pr_04", "cat": "process", "name": "246. 段取り替え・作業切替チェック", "desc": "段取り替え 切替 チェック", "shape": "checklist", "note": "切替時の確認", "items": ["前作業の片付け", "工具・資材入替", "危険箇所の再確認", "役割分担の変更"]},
+  {"key": "pr_05", "cat": "process", "name": "247. 資材搬入 タイミング計画", "desc": "搬入 タイミング 計画 資材", "shape": "timeline", "note": "置き場と順番", "items": ["搬入", "仮置き", "使用", "残材搬出"]},
+  {"key": "pr_06", "cat": "process", "name": "248. 作業エリア 区画・動線計画図", "desc": "区画 動線 計画 エリア", "shape": "route_plan", "note": "人と物の動線分離"},
+  {"key": "pr_07", "cat": "process", "name": "249. 人員配置・役割分担表", "desc": "人員 配置 役割分担", "shape": "org", "note": "当日の体制", "items": ["職長", "作業員A", "作業員B", "誘導員"]},
+  {"key": "pr_08", "cat": "process", "name": "250. 工程遅延 挽回策検討フロー", "desc": "遅延 挽回 工程 対策", "shape": "flow_v", "note": "原因を特定して対策", "steps": ["遅延原因の特定", "影響範囲確認", "挽回策決定", "関係者へ連絡"]},
+  {"key": "pr_09", "cat": "process", "name": "251. 天候による作業変更 判断フロー", "desc": "天候 変更 判断 雨 風", "shape": "flow_v", "note": "基準で判断", "steps": ["予報確認", "作業可否判断", "代替作業へ切替", "周知"]},
+  {"key": "pr_10", "cat": "process", "name": "252. 検査・立会い 段取りチェック", "desc": "検査 立会い 段取り", "shape": "checklist", "note": "検査前の準備", "items": ["検査項目の確認", "書類・写真準備", "立会い者連絡", "是正対応準備"]},
+  {"key": "pr_11", "cat": "process", "name": "253. 写真記録 撮影ポイント計画", "desc": "写真 記録 撮影 ポイント", "shape": "checklist", "note": "撮り忘れ防止", "items": ["作業前", "作業中", "完了後", "寸法・表示入り"]},
+  {"key": "pr_12", "cat": "process", "name": "254. 引継ぎ・申し送り事項フロー", "desc": "引継ぎ 申し送り 連絡", "shape": "flow_v", "note": "翌日へ確実に伝達", "steps": ["本日の進捗", "残作業・注意点", "資材・工具の状態", "翌日の予定"]},
+  {"key": "ca_01", "cat": "carry", "name": "255. 台車2台 長物運搬図", "desc": "台車 長物 2台 運搬 誘導", "shape": "cart", "note": "誘導者をつける"},
+  {"key": "ca_02", "cat": "carry", "name": "256. 搬入経路・ゲート誘導図", "desc": "搬入 経路 ゲート 誘導", "shape": "route_plan", "note": "歩行者優先で誘導"},
+  {"key": "ca_03", "cat": "carry", "name": "257. トラック 積込み・荷崩れ防止", "desc": "トラック 積込み 荷崩れ 固縛", "shape": "flow_v", "note": "固縛・シート掛け", "steps": ["積込み順序", "荷崩れ防止", "固縛確認", "出発前確認"]},
+  {"key": "ca_04", "cat": "carry", "name": "258. フォークリフト 作業安全図", "desc": "フォークリフト 安全 旋回", "shape": "zone_plan", "note": "旋回範囲立入禁止"},
+  {"key": "ca_05", "cat": "carry", "name": "259. 重量物 手運び・腰痛防止", "desc": "重量物 手運び 腰痛 2人", "shape": "checklist", "note": "無理な手運び禁止", "items": ["重量の確認", "2人以上で運ぶ", "持ち方・姿勢", "経路の確認"]},
+  {"key": "ca_06", "cat": "carry", "name": "260. 搬出ダストシュート 配置図", "desc": "ダストシュート 搬出 落下", "shape": "section", "note": "下部立入禁止"},
+  {"key": "ca_07", "cat": "carry", "name": "261. 集積場から積込み 動線図", "desc": "集積場 積込み 動線", "shape": "route_plan", "note": "動線の交錯防止"},
+  {"key": "ca_08", "cat": "carry", "name": "262. エレベーター・リフト 搬入計画", "desc": "エレベーター リフト 搬入 養生", "shape": "flow_v", "note": "養生・重量確認", "steps": ["寸法・重量確認", "養生", "搬入", "原状回復確認"]},
+  {"key": "ca_09", "cat": "carry", "name": "263. 階段搬入 寸法・旋回確認図", "desc": "階段 搬入 寸法 旋回", "shape": "stair", "note": "踊り場の旋回確認"},
+  {"key": "ca_10", "cat": "carry", "name": "264. 仮置き場 整理・通路確保図", "desc": "仮置き 整理 通路 確保", "shape": "grid_plan", "note": "通路幅を確保"},
+  {"key": "ca_11", "cat": "carry", "name": "265. 廃材搬出 分別・計量フロー", "desc": "廃材 搬出 分別 計量 マニフェスト", "shape": "flow_v", "note": "マニフェスト確認", "steps": ["分別", "積込み", "計量", "マニフェスト交付"]},
+  {"key": "ca_12", "cat": "carry", "name": "266. 車両誘導・バック時の安全", "desc": "車両 誘導 バック 後方", "shape": "checklist", "note": "誘導員と合図統一", "items": ["誘導員配置", "合図の統一", "後方確認", "歩行者確認"]},
+  {"key": "ck_01", "cat": "check", "name": "267. 工具・機械 日常点検表", "desc": "工具 機械 日常点検", "shape": "checklist", "note": "使用前に点検", "items": ["外観・損傷", "コード・プラグ", "動作確認", "安全装置", "点検記録"]},
+  {"key": "ck_02", "cat": "check", "name": "268. ブレーカー（はつり機）点検", "desc": "ブレーカー はつり 点検 ノミ", "shape": "checklist", "note": "ノミ・ホース確認", "items": ["ノミの摩耗・緩み", "ホース・継手漏れ", "グリップ・防振", "保護具準備"]},
+  {"key": "ck_03", "cat": "check", "name": "269. コンプレッサー 点検チェック", "desc": "コンプレッサー 点検 圧力", "shape": "checklist", "note": "圧力・ドレン確認", "items": ["圧力計・安全弁", "ドレン排水", "ホース損傷", "オイル量"]},
+  {"key": "ck_04", "cat": "check", "name": "270. 発電機 使用前点検", "desc": "発電機 点検 燃料 排気", "shape": "checklist", "note": "排気・換気に注意", "items": ["燃料・オイル", "排気方向・換気", "接地・漏電遮断", "コード損傷"]},
+  {"key": "ck_05", "cat": "check", "name": "271. 溶接機 点検チェック", "desc": "溶接機 点検 ケーブル", "shape": "checklist", "note": "ケーブル・ホルダー", "items": ["ケーブル損傷", "ホルダー絶縁", "接地確認", "消火器配置"]},
+  {"key": "ck_06", "cat": "check", "name": "272. 玉掛け用具 点検表", "desc": "玉掛け 用具 点検 ワイヤー", "shape": "checklist", "note": "色標で点検済表示", "items": ["ワイヤー", "スリングベルト", "シャックル", "フック・外れ止め"]},
+  {"key": "ck_07", "cat": "check", "name": "273. 足場・脚立 点検表", "desc": "足場 脚立 点検", "shape": "checklist", "note": "作業前点検", "items": ["布板・手すり", "脚立の開き止め", "昇降設備", "整理整頓"]},
+  {"key": "ck_08", "cat": "check", "name": "274. 消火器 配置・点検チェック", "desc": "消火器 配置 点検 期限", "shape": "checklist", "note": "期限・圧力確認", "items": ["設置場所の表示", "使用期限", "圧力計", "周囲の障害物なし"]},
+  {"key": "ck_09", "cat": "check", "name": "275. 救急箱・AED 設置場所確認", "desc": "救急箱 AED 設置場所", "shape": "plan", "note": "場所を全員で共有"},
+  {"key": "ck_10", "cat": "check", "name": "276. 車両 始業前点検チェック", "desc": "車両 始業前 点検 トラック", "shape": "checklist", "note": "出発前に点検", "items": ["タイヤ・灯火", "ブレーキ・ハンドル", "燃料・オイル", "積荷の固縛"]},
+  {"key": "ck_11", "cat": "check", "name": "277. 計測器 校正・動作確認", "desc": "計測器 校正 レベル 距離計", "shape": "checklist", "note": "精度確認", "items": ["電池残量", "校正期限", "基準点で確認", "記録"]},
+  {"key": "ck_12", "cat": "check", "name": "278. 終業時 片付け・火気確認表", "desc": "終業 片付け 火気 確認", "shape": "checklist", "note": "火の元・施錠確認", "items": ["火気・電源OFF", "工具の収納", "通路・整理整頓", "施錠・消灯"]},
+  {"key": "em_01", "cat": "emerg", "name": "279. 緊急時 連絡フロー（119・110）", "desc": "緊急 連絡 119 110 救急", "shape": "flow_v", "note": "まず安全確保と通報", "steps": ["安全確保", "119・110通報", "職長・会社へ連絡", "現場保存・記録"]},
+  {"key": "em_02", "cat": "emerg", "name": "280. 避難経路・集合場所 図", "desc": "避難 経路 集合場所", "shape": "route_plan", "note": "集合場所を共有"},
+  {"key": "em_03", "cat": "emerg", "name": "281. 火災発生時 初期消火フロー", "desc": "火災 消火 初期 避難", "shape": "flow_v", "note": "無理せず避難優先", "steps": ["発見・大声で知らせる", "初期消火", "避難・通報", "集合・点呼"]},
+  {"key": "em_04", "cat": "emerg", "name": "282. 地震発生時 行動フロー", "desc": "地震 行動 避難 落下物", "shape": "flow_v", "note": "落下物から離れる", "steps": ["身の安全確保", "火気・機械停止", "避難", "点呼・安否確認"]},
+  {"key": "em_05", "cat": "emerg", "name": "283. 負傷者 発見時 対応フロー", "desc": "負傷 救急 対応 AED", "shape": "flow_v", "note": "AEDと救急要請", "steps": ["安全確保", "意識・呼吸確認", "119・AED手配", "応急処置"]},
+  {"key": "em_06", "cat": "emerg", "name": "284. 熱中症 重症時 対応フロー", "desc": "熱中症 重症 救急 冷却", "shape": "flow_v", "note": "冷やして救急要請", "steps": ["日陰へ移動", "体を冷やす", "水分補給", "救急要請"]},
+  {"key": "em_07", "cat": "emerg", "name": "285. 停電・設備異常時 対応フロー", "desc": "停電 異常 対応 連絡", "shape": "flow_v", "note": "原因確認と連絡", "steps": ["安全確認", "関係者へ連絡", "原因調査", "復旧・再開判断"]},
+  {"key": "em_08", "cat": "emerg", "name": "286. 漏水・溢水時 対応フロー", "desc": "漏水 溢水 止水 排水", "shape": "flow_v", "note": "止水を最優先", "steps": ["止水バルブ閉止", "排水・養生", "関係者へ連絡", "復旧確認"]},
+  {"key": "em_09", "cat": "emerg", "name": "287. 強風・台風接近時 養生チェック", "desc": "強風 台風 養生 飛散", "shape": "checklist", "note": "飛散防止の固定", "items": ["シート・資材固定", "足場の確認", "クレーン待機姿勢", "排水溝の確認"]},
+  {"key": "em_10", "cat": "emerg", "name": "288. 緊急連絡先 一覧表雛形", "desc": "緊急 連絡先 一覧 電話", "shape": "checklist", "note": "見える場所に掲示", "items": ["職長・会社", "元請・監理", "病院・消防", "警察・労基署"]},
+  {"key": "og_01", "cat": "org", "name": "289. 現場組織図 雛形（元請〜協力会社）", "desc": "組織図 体制 元請 協力会社", "shape": "org", "note": "指揮命令系統", "items": ["現場代理人", "職長", "作業員", "誘導員"]},
+  {"key": "og_02", "cat": "org", "name": "290. 施工体系図 雛形", "desc": "施工体系図 下請 体制", "shape": "org", "note": "下請関係を明示", "items": ["元請", "一次下請", "二次下請", "作業員"]},
+  {"key": "og_03", "cat": "org", "name": "291. 作業班 体制・役割分担図", "desc": "作業班 体制 役割", "shape": "org", "note": "当日の班体制", "items": ["班長", "作業員A", "作業員B", "見習い"]},
+  {"key": "og_04", "cat": "org", "name": "292. 緊急時 連絡体制図", "desc": "緊急 連絡体制 図", "shape": "org", "note": "連絡順序を明示", "items": ["発見者", "職長", "会社・元請", "消防・病院"]},
+  {"key": "og_05", "cat": "org", "name": "293. 朝礼 司会・伝達 体制図", "desc": "朝礼 司会 伝達 体制", "shape": "org", "note": "伝達漏れ防止", "items": ["司会（職長）", "各班長", "作業員", "新規入場者"]},
+  {"key": "og_06", "cat": "org", "name": "294. 資格者 配置一覧表", "desc": "資格者 配置 一覧 玉掛け", "shape": "checklist", "note": "有資格者を配置", "items": ["玉掛け", "クレーン運転", "電気工事士", "足場組立等作業主任者"]},
+  {"key": "og_07", "cat": "org", "name": "295. 作業主任者・指揮者 配置図", "desc": "作業主任者 指揮者 配置", "shape": "org", "note": "指揮者を明確に", "items": ["作業主任者", "指揮者", "合図者", "監視員"]},
+  {"key": "og_08", "cat": "org", "name": "296. 打合せ・協議 記録フロー", "desc": "打合せ 協議 記録 議事録", "shape": "flow_v", "note": "決定事項を記録", "steps": ["議題整理", "協議・決定", "記録作成", "関係者へ配布"]},
+  {"key": "mt_01", "cat": "mat", "name": "297. 資材数量 集計表雛形", "desc": "資材 数量 集計 表", "shape": "checklist", "note": "品目ごとに集計", "items": ["品名・規格", "数量・単位", "搬入日", "残数量"]},
+  {"key": "mt_02", "cat": "mat", "name": "298. ガラ袋 数量・重量管理表", "desc": "ガラ袋 数量 重量 管理", "shape": "checklist", "note": "袋数と重量を記録", "items": ["袋数", "概算重量", "搬出日", "搬出先"]},
+  {"key": "mt_03", "cat": "mat", "name": "299. 鉄スクラップ 計量・搬出記録", "desc": "鉄 スクラップ 計量 搬出", "shape": "flow_v", "note": "計量伝票を保管", "steps": ["集積", "積込み", "計量", "伝票保管"]},
+  {"key": "mt_04", "cat": "mat", "name": "300. 資材置場 レイアウト図", "desc": "資材置場 レイアウト 配置", "shape": "grid_plan", "note": "品目ごとに区画"},
+  {"key": "mt_05", "cat": "mat", "name": "301. 工具・備品 貸出管理表", "desc": "工具 備品 貸出 管理", "shape": "checklist", "note": "貸出・返却を記録", "items": ["工具名", "貸出者・日時", "返却確認", "損傷の有無"]},
+  {"key": "mt_06", "cat": "mat", "name": "302. 消耗品 在庫確認チェック", "desc": "消耗品 在庫 確認 補充", "shape": "checklist", "note": "切らす前に補充", "items": ["砥石・刃物", "袋・シート", "保護具予備", "燃料・オイル"]},
+  {"key": "mt_07", "cat": "mat", "name": "303. 搬入資材 検収チェック", "desc": "搬入 検収 資材 数量", "shape": "checklist", "note": "数量・損傷確認", "items": ["品名・数量", "損傷・汚れ", "納品書照合", "置き場へ移動"]},
+  {"key": "mt_08", "cat": "mat", "name": "304. 残材・端材 整理フロー", "desc": "残材 端材 整理 処分", "shape": "flow_v", "note": "使える物と処分を分別", "steps": ["分別", "再利用可否", "集積", "処分・搬出"]},
+  {"key": "mt_09", "cat": "mat", "name": "305. 材料ロス・歩留まり検討図", "desc": "ロス 歩留まり 材料 検討", "shape": "matrix2x2", "note": "ロスの原因分析", "items": ["切断ロス", "破損", "数量過多", "保管不良"]},
+  {"key": "mt_10", "cat": "mat", "name": "306. 発注・手配 リードタイム表", "desc": "発注 手配 納期 リードタイム", "shape": "timeline", "note": "納期から逆算", "items": ["発注", "製作・配送", "搬入", "使用開始"]},
+  {"key": "wt_01", "cat": "weather", "name": "307. 雨天作業 滑り・感電対策チェック", "desc": "雨天 滑り 感電 対策", "shape": "checklist", "note": "濡れた床・電気注意", "items": ["足元の滑り", "電動工具の感電", "養生・排水", "視界の確保"]},
+  {"key": "wt_02", "cat": "weather", "name": "308. 強風時 作業中止判断フロー", "desc": "強風 中止 判断 クレーン", "shape": "flow_v", "note": "基準風速で判断", "steps": ["風速確認", "作業別基準照合", "中止・待機判断", "再開確認"]},
+  {"key": "wt_03", "cat": "weather", "name": "309. 猛暑日 熱中症対策チェック", "desc": "猛暑 熱中症 対策 WBGT", "shape": "checklist", "note": "WBGTで管理", "items": ["WBGT測定", "水分・塩分", "休憩・日陰", "体調確認"]},
+  {"key": "wt_04", "cat": "weather", "name": "310. 冬季 凍結・転倒対策チェック", "desc": "冬季 凍結 転倒 滑り", "shape": "checklist", "note": "朝の凍結に注意", "items": ["通路の凍結", "水たまり・霜", "靴底の確認", "融雪・砂まき"]},
+  {"key": "wt_05", "cat": "weather", "name": "311. 降雪時 除雪・作業判断フロー", "desc": "降雪 除雪 判断 積雪", "shape": "flow_v", "note": "積雪・凍結確認", "steps": ["積雪量確認", "除雪・融雪", "作業可否判断", "通勤・搬入影響"]},
+  {"key": "wt_06", "cat": "weather", "name": "312. 台風前 養生・固定チェック", "desc": "台風 養生 固定 飛散", "shape": "checklist", "note": "飛散物ゼロへ", "items": ["シート・看板固定", "資材の結束", "足場確認", "排水確保"]},
+  {"key": "wt_07", "cat": "weather", "name": "313. 夕方・暗所 照明確保チェック", "desc": "暗所 照明 夕方 日没", "shape": "checklist", "note": "日没前に照明準備", "items": ["投光器配置", "足元の明るさ", "反射ベスト", "作業終了時刻"]},
+  {"key": "wt_08", "cat": "weather", "name": "314. 梅雨時期 湿気・カビ養生対策", "desc": "梅雨 湿気 養生 防湿", "shape": "checklist", "note": "材料を濡らさない", "items": ["シート養生", "換気", "排水確認", "電気設備の防湿"]},
+  {"key": "wt_09", "cat": "weather", "name": "315. 花粉・粉じん時期 保護具チェック", "desc": "花粉 粉じん マスク 保護具", "shape": "checklist", "note": "マスク・メガネ", "items": ["防じんマスク", "保護メガネ", "洗眼・うがい", "体調確認"]},
+  {"key": "wt_10", "cat": "weather", "name": "316. 季節別 服装・保護具 早見表", "desc": "季節 服装 保護具 早見", "shape": "matrix2x2", "note": "季節に合った装備", "items": ["春・秋：標準", "夏：熱中症対策", "冬：防寒・凍結", "雨：雨具・長靴"]},
 ];
 
 const CAT_LABEL = new Map(PRESET_CATEGORIES.map((c) => [c.id, c.label]));
 
-/** 略図プリセット一覧（160種＋blank） */
+/** 略図プリセット一覧（316種＋blank） */
 export const PRESETS: PresetDef[] = PRESET_RAW.map((p) => ({
   key: p.key,
   cat: p.cat,
@@ -429,7 +600,7 @@ function D(ctx: Ctx, x1: number, y1: number, x2: number, y2: number, text: strin
 }
 
 // ---------- shape 生成（PC版 buildPresetObjectsUnique の移植） ----------
-function buildShape(ctx: Ctx, shape: string, labelMain: string, subNote: string): void {
+function buildShape(ctx: Ctx, shape: string, labelMain: string, subNote: string, meta?: PresetRaw): void {
   const c = C_DARK;
   const r = C_RED;
   const b = C_BLUE;
@@ -535,6 +706,144 @@ function buildShape(ctx: Ctx, shape: string, labelMain: string, subNote: string)
     case "door_plan":
       R(ctx, 220, 240, 120, 40, c, 4); R(ctx, 540, 240, 200, 40, c, 4); L(ctx, 340, 260, 340, 450, b, 4); L(ctx, 340, 450, 540, 260, b, 2.5, "dashed"); T(ctx, 40, 42, labelMain); LD(ctx, 440, 360, 590, 420, subNote);
       return;
+
+    case "flow_v": {
+      const steps = (meta?.steps && meta.steps.length ? meta.steps : ["準備・確認", "作業", "確認", "完了"]).slice(0, 5);
+      const bw = 420, bh = 62, gap = (400 - steps.length * bh) / Math.max(1, steps.length - 1);
+      steps.forEach((s, i) => {
+        const y = 95 + i * (bh + gap);
+        R(ctx, 480 - bw / 2, y, bw, bh, i === steps.length - 1 ? gr : b, 3.5, "solid", true);
+        T(ctx, 480 - approxTextWidth(s, 20) / 2, y + bh / 2 + 7, s, c, 20);
+        if (i < steps.length - 1) L(ctx, 480, y + bh, 480, y + bh + gap, c, 3.5, "solid", "none", "filled");
+      });
+      T(ctx, 40, 42, labelMain); LD(ctx, 690, 130, 740, 95, subNote);
+      return;
+    }
+    case "flow_h": {
+      const steps = (meta?.steps && meta.steps.length ? meta.steps : ["準備", "作業", "確認", "完了"]).slice(0, 4);
+      const bw = 180, bh = 84, gap = (760 - steps.length * bw) / Math.max(1, steps.length - 1);
+      steps.forEach((s, i) => {
+        const x = 100 + i * (bw + gap);
+        R(ctx, x, 240, bw, bh, i === steps.length - 1 ? gr : b, 3.5, "solid", true);
+        T(ctx, x + bw / 2 - approxTextWidth(s, 19) / 2, 240 + bh / 2 + 7, s, c, 19);
+        if (i < steps.length - 1) L(ctx, x + bw, 282, x + bw + gap, 282, c, 3.5, "solid", "none", "filled");
+      });
+      T(ctx, 40, 42, labelMain); LD(ctx, 480, 240, 600, 150, subNote);
+      return;
+    }
+    case "checklist": {
+      const items = (meta?.items && meta.items.length ? meta.items : ["確認項目1", "確認項目2", "確認項目3", "確認項目4"]).slice(0, 6);
+      R(ctx, 200, 95, 560, 400, c, 4);
+      L(ctx, 200, 150, 760, 150, c, 3);
+      T(ctx, 230, 138, "確認項目", c, 19); T(ctx, 660, 138, "✓", gr, 19);
+      const rh = 345 / items.length;
+      items.forEach((s, i) => {
+        const y = 150 + i * rh;
+        if (i > 0) L(ctx, 200, y, 760, y, gy, 2);
+        R(ctx, 228, y + rh / 2 - 13, 26, 26, b, 3);
+        T(ctx, 275, y + rh / 2 + 7, s, c, 19);
+      });
+      L(ctx, 630, 150, 630, 495, gy, 2);
+      T(ctx, 40, 42, labelMain); LD(ctx, 760, 120, 790, 90, subNote);
+      return;
+    }
+    case "org": {
+      const items = (meta?.items && meta.items.length ? meta.items : ["職長", "作業員A", "作業員B", "誘導員"]).slice(0, 4);
+      R(ctx, 360, 100, 240, 70, b, 3.5, "solid", true);
+      T(ctx, 480 - approxTextWidth(items[0], 20) / 2, 142, items[0], c, 20);
+      const subs = items.slice(1);
+      const bw = 210, gap = (760 - subs.length * bw) / Math.max(1, subs.length - 1 || 1);
+      L(ctx, 480, 170, 480, 225, c, 3);
+      if (subs.length > 1) L(ctx, 100 + bw / 2, 225, 100 + (subs.length - 1) * (bw + gap) + bw / 2, 225, c, 3);
+      subs.forEach((s, i) => {
+        const x = subs.length === 1 ? 375 : 100 + i * (bw + gap);
+        L(ctx, x + bw / 2, 225, x + bw / 2, 275, c, 3);
+        R(ctx, x, 275, bw, 70, gr, 3.5, "solid", true);
+        T(ctx, x + bw / 2 - approxTextWidth(s, 18) / 2, 317, s, c, 18);
+      });
+      T(ctx, 40, 42, labelMain); LD(ctx, 600, 135, 700, 100, subNote);
+      return;
+    }
+    case "matrix2x2": {
+      const items = (meta?.items && meta.items.length ? meta.items : ["A", "B", "C", "D"]).slice(0, 4);
+      const cols = [r, b, gr, gy];
+      items.forEach((s, i) => {
+        const x = 200 + (i % 2) * 290, y = 110 + Math.floor(i / 2) * 195;
+        R(ctx, x, y, 270, 175, cols[i], 3.5, "solid", true);
+        T(ctx, x + 135 - approxTextWidth(s, 19) / 2, y + 95, s, c, 19);
+      });
+      T(ctx, 40, 42, labelMain); LD(ctx, 760, 140, 790, 100, subNote);
+      return;
+    }
+    case "timeline": {
+      const items = (meta?.items && meta.items.length ? meta.items : ["準備", "作業", "搬出", "片付け"]).slice(0, 5);
+      L(ctx, 220, 105, 220, 480, gy, 2.5, "dashed"); L(ctx, 800, 105, 800, 480, gy, 2.5, "dashed");
+      const rh = 360 / items.length;
+      items.forEach((s, i) => {
+        const y = 120 + i * rh;
+        T(ctx, 60, y + rh / 2 + 6, s, c, 17);
+        const x = 220 + i * 85, w = Math.min(330, 800 - x);
+        R(ctx, x, y + 6, w, rh - 16, i === items.length - 1 ? gr : b, 3, "solid", true);
+      });
+      T(ctx, 40, 42, labelMain); LD(ctx, 700, 130, 760, 95, subNote);
+      return;
+    }
+    case "route_plan":
+      R(ctx, 140, 110, 680, 370, c, 4); R(ctx, 140, 420, 150, 60, gr, 3.5, "solid", true);
+      T(ctx, 165, 458, "出入口", c, 18);
+      R(ctx, 560, 150, 210, 110, b, 3.5, "solid", true); T(ctx, 600, 212, "作業エリア", c, 18);
+      L(ctx, 215, 420, 215, 300, r, 4, "solid", "none", "filled");
+      L(ctx, 215, 300, 560, 300, r, 4, "solid", "none", "filled");
+      L(ctx, 560, 300, 640, 262, r, 4, "solid", "none", "filled");
+      C(ctx, 330, 150, 34, 34, r, 3.5, true); T(ctx, 322, 205, "誘導員", r, 16);
+      T(ctx, 40, 42, labelMain); LD(ctx, 665, 150, 720, 105, subNote);
+      return;
+    case "zone_plan":
+      R(ctx, 140, 110, 680, 370, c, 4);
+      H(ctx, 380, 150, 400, 290, "diag45", r); R(ctx, 380, 150, 400, 290, r, 3.5, "dashed");
+      T(ctx, 470, 305, "立入禁止区域", r, 22);
+      [380, 560, 740].forEach((x) => { C(ctx, x, 445, 26, 26, r, 3, true); });
+      T(ctx, 200, 300, "通路", gr, 20);
+      T(ctx, 40, 42, labelMain); LD(ctx, 580, 150, 660, 105, subNote);
+      return;
+    case "crane_side":
+      L(ctx, 120, 110, 840, 110, c, 6); L(ctx, 120, 132, 840, 132, gy, 3);
+      R(ctx, 430, 132, 100, 56, b, 3.5, "solid", true); T(ctx, 448, 168, "ホイスト", c, 16);
+      L(ctx, 455, 188, 400, 330, r, 3.5); L(ctx, 505, 188, 560, 330, r, 3.5);
+      R(ctx, 300, 330, 360, 42, c, 4, "solid", true); T(ctx, 420, 358, "長尺物・鉄柱", c, 17);
+      L(ctx, 120, 470, 840, 470, gy, 3);
+      H(ctx, 240, 400, 480, 60, "diag45", r); T(ctx, 400, 438, "吊り荷の下 立入禁止", r, 17);
+      T(ctx, 40, 42, labelMain); LD(ctx, 530, 160, 680, 95, subNote);
+      return;
+    case "cart":
+      R(ctx, 220, 240, 460, 36, c, 4, "solid", true); T(ctx, 380, 265, "長物の解体材", c, 17);
+      L(ctx, 280, 276, 280, 380, c, 4); L(ctx, 620, 276, 620, 380, c, 4);
+      L(ctx, 230, 380, 670, 380, c, 4);
+      C(ctx, 255, 380, 52, 52, b, 4, false); C(ctx, 595, 380, 52, 52, b, 4, false);
+      L(ctx, 670, 300, 760, 240, gr, 4); C(ctx, 745, 190, 40, 40, gr, 3.5, true);
+      L(ctx, 765, 230, 760, 330, gr, 4); L(ctx, 760, 330, 720, 432, gr, 4); L(ctx, 760, 330, 800, 432, gr, 4);
+      L(ctx, 180, 456, 820, 456, r, 3.5, "solid", "none", "filled"); T(ctx, 400, 445, "動線", r, 16);
+      T(ctx, 40, 42, labelMain); LD(ctx, 450, 240, 560, 150, subNote);
+      return;
+    case "breaker_slab":
+      R(ctx, 140, 380, 680, 70, c, 4); H(ctx, 140, 380, 680, 70, "concrete", gy);
+      L(ctx, 420, 170, 500, 380, r, 7); R(ctx, 380, 120, 90, 60, r, 3.5, "solid", true);
+      T(ctx, 360, 105, "ブレーカー", r, 17);
+      [300, 360, 560, 620].forEach((x, i) => { C(ctx, x, 350 - (i % 2) * 26, 20, 20, gy, 2.5, true); });
+      R(ctx, 660, 300, 110, 150, gr, 3.5, "solid", true); T(ctx, 682, 385, "ガラ袋", c, 17);
+      T(ctx, 200, 425, "スラブ", c, 17);
+      T(ctx, 40, 42, labelMain); LD(ctx, 500, 330, 620, 220, subNote);
+      return;
+    case "panel_box":
+      R(ctx, 300, 100, 360, 380, c, 4); L(ctx, 300, 165, 660, 165, c, 3);
+      T(ctx, 420, 142, "分電盤", c, 20);
+      for (let row = 0; row < 4; row++) for (let col = 0; col < 3; col++) {
+        R(ctx, 335 + col * 105, 195 + row * 68, 80, 46, row === 0 && col === 0 ? r : b, 3, "solid", true);
+      }
+      T(ctx, 345, 225, "停電中", r, 15);
+      R(ctx, 660, 300, 120, 70, r, 3.5, "solid", true); T(ctx, 682, 342, "施錠・表示", c, 15);
+      T(ctx, 40, 42, labelMain); LD(ctx, 480, 165, 620, 105, subNote);
+      return;
     default:
       // section（PC版の既定レイアウト）
       R(ctx, 220, 290, 520, 130, c, 4); R(ctx, 390, 130, 180, 160, c, 4); H(ctx, 224, 294, 512, 122, "diag45", gy); T(ctx, 40, 42, labelMain); LD(ctx, 480, 220, 660, 130, subNote);
@@ -550,6 +859,6 @@ export function buildPreset(key: string, origin: { x: number; y: number }): { el
   const labelMain = meta ? meta.name.replace(/^\S+\s+\d+\.\s*/, "").replace(/^\d+\.\s*/, "") : "施工確認箇所";
   const subNote = meta && meta.note ? meta.note.split("\n")[1] || meta.note : "寸法・納まり確認";
   const ctx: Ctx = { dx: origin.x, dy: origin.y, els: [] };
-  buildShape(ctx, shape, labelMain, subNote);
+  buildShape(ctx, shape, labelMain, subNote, meta);
   return { elements: ctx.els, nodes: [] };
 }
