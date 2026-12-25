@@ -90,6 +90,8 @@ export default function CadShell() {
               <div className="row">
                 <label className="chk"><input type="checkbox" id="mirrorCopy" defaultChecked />鏡像は複写</label>
                 <label className="chk"><input type="checkbox" id="ortho" />直交 (F8)</label>
+                <label className="chk"><input type="checkbox" id="guideSnap" defaultChecked />直角ガイド</label>
+                <label className="chk"><input type="checkbox" id="leaderFree" defaultChecked />引出文字フリー移動</label>
                 <label className="chk"><input type="checkbox" id="angleSnap" defaultChecked />角度15°</label>
               </div>
               <h3>配列複写・等分</h3>

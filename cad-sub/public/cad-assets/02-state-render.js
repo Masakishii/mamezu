@@ -32,13 +32,13 @@ var TOOL_HINTS={
  select:"<b>選択</b>：クリックで選択、左→右ドラッグ＝窓選択（青・完全内包）、右→左＝交差選択（緑・接触）。□グリップで頂点編集、スタンプ／ブロックは<b>橙グリップ8方向</b>で拡縮（Shiftで縦横比固定の入/切、中心は移動）。Shift＋クリックで追加選択。",
  pan:"<b>画面移動</b>：ドラッグでパン。ホイール／ピンチで拡大縮小。",
  line:"<b>直線</b>：始点→終点。スナップ（端点・中点・中心・交点・垂線など）が効きます。座標は下のコマンド欄でも入力可（例 1000,2000 / @500,0）。",
- poly:"<b>連続線</b>：クリックで頂点追加、Enter／右クリックで確定、Cキーで閉じて確定、Backspaceで1点戻す。長さ・角度を表示します。",
+ poly:"<b>連続線</b>：クリックで頂点追加、Enter／右クリックで確定、Cキーで閉じて確定、Backspaceで1点戻す。直角ガイドで支点と水平・垂直・直角に吸着します（F8で直交固定）。",
  rect:"<b>矩形</b>：対角2点。Shiftで正方形。",
  circle:"<b>円</b>：中心→半径点。コマンド欄に半径数値を入れても確定できます。",
  arc:"<b>円弧</b>：始点→通過点→終点の3点円弧。",
  text:"<b>文字</b>：パネル「選択」タブの文字内容を、クリック位置に配置。",
- leader:"<b>引出線</b>：指す点→折れ点→文字位置（3点）。矢印はスタイル設定を使用。",
- cloud:"<b>雲マーク</b>：範囲を連続クリック、Enter／Cで閉じて確定（改訂箇所）。",
+ leader:"<b>引出線</b>：指す点→折れ点→文字位置（3点）。配置後は文字を直接ドラッグで自由に移せます（「引出文字フリー移動」OFFで水平肩のみ）。",
+ cloud:"<b>雲マーク</b>：範囲を連続クリック、Enter／Cで閉じて確定（改訂箇所）。直角ガイドで支点と水平・垂直・直角に戻せます。",
  hatchTool:"<b>ハッチ範囲</b>：範囲を連続クリック、C／Enterで閉じてハッチ適用。種類・間隔は「スタイル」タブ。",
  blockTool:"<b>ブロック</b>：クリック位置に配置（サイズは「ブロック」タブの倍率／実寸mmで指定）。配置後は選択して橙グリップや「選択」タブの数値で自由に拡縮できます。",
  dimTool:"<b>寸法</b>：タイプ・スタイルは「寸法」タブ。端点を図形にスナップすると連想寸法として追従します。",
@@ -319,7 +319,11 @@ function drawEntity(e,selected){
     drawArrow(e.pts[0],Engine.angleOf(e.pts[1],e.pts[0]),e.arrow||"filled",e.arrowSize||300,selected?"#38bdf8":entColor(e));
     var ls=W2S(e.pts[2]),lfs=Math.max(9,(e.size||300)*view.scale);
     ctx.fillStyle=selected?"#38bdf8":entColor(e);ctx.font="700 "+lfs+"px 'Noto Sans JP',sans-serif";
-    ctx.fillText(e.text||"",ls.x+6,ls.y);
+    if(e.pts[2].x<e.pts[1].x){ctx.textAlign="right";ctx.fillText(e.text||"",ls.x-6,ls.y);ctx.textAlign="left";}
+    else ctx.fillText(e.text||"",ls.x+6,ls.y);
+    if(selected){ctx.strokeStyle="#f59e0b";ctx.setLineDash([4,3]);
+      var tw2=ctx.measureText(e.text||"").width;
+      ctx.strokeRect(e.pts[2].x<e.pts[1].x?ls.x-tw2-10:ls.x+2,ls.y-lfs,tw2+8,lfs+8);ctx.setLineDash([]);}
     ctx.restore();return;
   }
   if(e.type==="circle"||e.type==="arc"){
@@ -678,6 +682,29 @@ function drawDraft(){
     if(draft.pts.length>1)labelAt(draft.pts[0],"合計 "+Engine.fmt(Engine.polyLength(draft.pts,false))+" mm",-26);
   }
   ctx.setLineDash([]);
+  /* 直角・水平垂直ガイド線（支点＝直前点・始点を通る） */
+  var gg=document.getElementById("guideSnap");
+  if(gg&&gg.checked&&["poly","cloud","hatchTool","line","leader"].indexOf(draft.kind)>=0){
+    ctx.strokeStyle="rgba(245,158,11,.55)";ctx.lineWidth=1;ctx.setLineDash([3,6]);
+    var refs2=[draft.pts[draft.pts.length-1]];
+    if(draft.pts.length>1)refs2.push(draft.pts[0]);
+    refs2.forEach(function(r){var s2=W2S(r);ctx.beginPath();
+      ctx.moveTo(0,s2.y);ctx.lineTo(CW,s2.y);ctx.moveTo(s2.x,0);ctx.lineTo(s2.x,CH);ctx.stroke();});
+    ctx.setLineDash([]);
+    if(draft.preview&&draft.pts.length>=2){
+      var a3=draft.pts[draft.pts.length-2],b3=draft.pts[draft.pts.length-1],pv3=draft.preview;
+      var v1={x:a3.x-b3.x,y:a3.y-b3.y},v2={x:pv3.x-b3.x,y:pv3.y-b3.y};
+      var l1=Math.hypot(v1.x,v1.y),l2=Math.hypot(v2.x,v2.y);
+      if(l1>1&&l2>1&&Math.abs((v1.x*v2.x+v1.y*v2.y)/(l1*l2))<0.02){
+        var bs=W2S(b3),u1={x:v1.x/l1,y:-v1.y/l1},u2={x:v2.x/l2,y:-v2.y/l2},sz=16;
+        ctx.strokeStyle="#f59e0b";ctx.lineWidth=1.6;ctx.beginPath();
+        ctx.moveTo(bs.x+u1.x*sz,bs.y+u1.y*sz);
+        ctx.lineTo(bs.x+(u1.x+u2.x)*sz,bs.y+(u1.y+u2.y)*sz);
+        ctx.lineTo(bs.x+u2.x*sz,bs.y+u2.y*sz);ctx.stroke();
+        labelAt(b3,"直角",-44);
+      }
+    }
+  }
   draft.pts.forEach(function(p){var s=W2S(p);ctx.fillRect(s.x-4,s.y-4,8,8);});
   ctx.restore();
 }

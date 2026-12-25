@@ -22,10 +22,33 @@ function applyOrthoAngle(p,from){
   }
   return p;
 }
+function guideSnapPoint(w){
+  /* 直角・水平垂直ガイド: 支点（直前点・始点）と水平/垂直に揃う位置、直前区間への垂線方向へ吸着 */
+  var g=$("guideSnap");if(!g||!g.checked||!draft||!draft.pts.length)return null;
+  if(["poly","cloud","hatchTool","line","leader"].indexOf(draft.kind)<0)return null;
+  var tol=snapTolMm(),refs=[draft.pts[draft.pts.length-1]];
+  if(draft.pts.length>1)refs.push(draft.pts[0]);
+  var best=null,bd=tol;
+  refs.forEach(function(r){
+    [{x:w.x,y:r.y,k:"水平"},{x:r.x,y:w.y,k:"垂直"}].forEach(function(c){
+      var d=Engine.dist(w,c);if(d<bd){bd=d;best={point:{x:c.x,y:c.y},guide:c.k,ref:r};}
+    });
+  });
+  if(draft.pts.length>=2){
+    var a=draft.pts[draft.pts.length-2],b=draft.pts[draft.pts.length-1];
+    var dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy);
+    if(L>1){var ux=-dy/L,uy=dx/L,s=(w.x-b.x)*ux+(w.y-b.y)*uy;
+      var c2={x:b.x+ux*s,y:b.y+uy*s},d2=Engine.dist(w,c2);
+      if(d2<bd){bd=d2;best={point:c2,guide:"直角",ref:b};}}
+  }
+  return best;
+}
 function pickPoint(screenP){
   var w=S2W(screenP),from=currentFrom();
   var snap=Engine.snap(visibleEntities(),w,{tol:snapTolMm(),enabled:snapEnabled,from:from,grid:gridStep()});
   if(snap)return{point:snap.point,snap:snap};
+  var gs=guideSnapPoint(w);
+  if(gs)return{point:gs.point,snap:null,guide:gs.guide,guideRef:gs.ref};
   return{point:applyOrthoAngle(w,from),snap:null};
 }
 function newEntity(type,pts,extra){
@@ -261,6 +284,16 @@ function handleEditClick(pick){
   editMode=null;setTool("select");
   toast("編集を適用しました");refreshProp();draw();
 }
+function leaderTextAt(screenP){
+  var w=S2W(screenP),tol=snapTolMm()*1.4;
+  for(var i=doc.entities.length-1;i>=0;i--){
+    var e=doc.entities[i];if(e.type!=="leader"||!e.pts[2])continue;
+    var fs=e.size||300,tw=(e.text||"").length*fs*0.62;
+    var x0=e.pts[2].x<e.pts[1].x?e.pts[2].x-tw:e.pts[2].x;
+    if(w.x>=x0-tol&&w.x<=x0+tw+tol&&Math.abs(w.y-e.pts[2].y)<=Math.max(fs,tol))return e;
+  }
+  return null;
+}
 function gripAt(screenP){
   if(selection.length!==1)return null;
   var e=byId(selection[0]);if(!e||!e.pts)return null;
@@ -278,7 +311,8 @@ function gripAt(screenP){
   for(var i=0;i<e.pts.length;i++){
     if(e.type==="dim"&&i===2)continue;
     var s=W2S(e.pts[i]);
-    if(Math.abs(s.x-screenP.x)<=12&&Math.abs(s.y-screenP.y)<=12)return{entity:e,idx:i};
+    var gt=(e.type==="leader"&&i===2)?18:12;
+    if(Math.abs(s.x-screenP.x)<=gt&&Math.abs(s.y-screenP.y)<=gt)return{entity:e,idx:i};
   }
   if(e.type==="circle"||e.type==="arc"){
     var s2=W2S({x:e.pts[0].x+e.r,y:e.pts[0].y});
@@ -307,6 +341,9 @@ cv.addEventListener("pointerdown",function(ev){
     return;
   }
   if(tool==="select"){
+    var lt=leaderTextAt(sp);
+    if(lt){pushUndo();selection=[lt.id];refreshProp();
+      dragState={kind:"leaderText",entity:lt,moved:false};return;}
     var g=gripAt(sp);
     if(g){pushUndo();dragState={kind:"grip",grip:g,moved:false};
       if(g.kind==="blockScale"){var gsz=blockSizeMm(g.entity);
@@ -366,6 +403,11 @@ cv.addEventListener("pointermove",function(ev){
         else e.pts[dragState.grip.idx]=pick2.point;
       }
       dragState.moved=true;
+    }else if(dragState.kind==="leaderText"){
+      var le=dragState.entity,free=$("leaderFree");
+      var lw=S2W(sp);
+      le.pts[2]=(free&&free.checked)?{x:lw.x,y:lw.y}:{x:lw.x,y:le.pts[1].y};
+      dragState.moved=true;
     }else if(dragState.kind==="maybeWindow"){
       dragState.curScreen=sp;
       if(Math.hypot(sp.x-dragState.startScreen.x,sp.y-dragState.startScreen.y)>6)dragState.kind="window";
@@ -394,6 +436,10 @@ cv.addEventListener("pointerup",function(ev){
         if(i>=0)selection.splice(i,1);else selection.push(hit.id);
       }else selection=[hit.id];
     }else if(!dragState.shift)selection=[];
+    refreshProp();
+  }else if(dragState.kind==="leaderText"){
+    if(dragState.moved){toast("引出線の文字位置を移動");scheduleAutosave();}
+    else undoStack.pop(),updateUndoBtns();
     refreshProp();
   }else if(dragState.kind==="window"){
     var a=S2W(dragState.startScreen),b=S2W(sp);
