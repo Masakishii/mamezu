@@ -92,9 +92,10 @@ if [ ! -f .next/standalone/server.js ]; then
   exit 1
 fi
 # standalone は public と .next/static を自分で持たないのでコピーする
-if [ -d public ]; then cp -r public .next/standalone/; fi
-mkdir -p .next/standalone/.next
-cp -r .next/static .next/standalone/.next/
+# postbuild でコピー済みだが、念のため上書きマージする（cp -r public dest/ は入れ子になる場合がある）
+if [ -d public ]; then mkdir -p .next/standalone/public && cp -r public/. .next/standalone/public/; fi
+mkdir -p .next/standalone/.next/static
+cp -r .next/static/. .next/standalone/.next/static/
 echo "ビルド完了: .next/standalone/server.js"
 
 # 4. pm2 で起動

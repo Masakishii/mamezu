@@ -50,3 +50,8 @@ npm install
 npm run build
 npm run start   # http://127.0.0.1:3006/ → /cad、health は /api/health
 ```
+
+更新時は `npm run build` の postbuild が public/ と .next/static/ を
+standalone へ自動コピーする（コピー漏れでCSS・cad-assetsが404になり
+表示崩れ＋自己テスト18/22になった事故の再発防止、2026-12-25）。
+適用確認は health の `ui: "icons-menu-nextcloud-v2"` と自己テスト22/22。
