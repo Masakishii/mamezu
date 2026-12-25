@@ -539,6 +539,85 @@ var Engine=(function(){
     return out;
   }
   function snap(entities,p,opts){var c=snapCandidates(entities,p,opts);return c.length?c[0]:null;}
+  /* ガイド線スナップ: 端点・中点（＋中心）を通る水平／垂直／直角（区間に垂直）な線へ吸着。
+     refs=[{point:{x,y},type:"endpoint"|"midpoint"|"center",dir:{x,y}|null,label}]
+     dir はその点を含む区間の方向（直角ガイド用）。交点（水平×垂直など）も拾う。 */
+  function guideRefsFromEntities(entities,opts){
+    opts=opts||{};var out=[],seen={};
+    function add(point,type,dir,id){
+      var k=type+":"+Math.round(point.x)+","+Math.round(point.y)+":"+
+        (dir?Math.round(Math.atan2(dir.y,dir.x)*1000):"");
+      if(seen[k])return;seen[k]=1;
+      out.push({point:pt(point.x,point.y),type:type,dir:dir?pt(dir.x,dir.y):null,id:id||null});
+    }
+    (entities||[]).forEach(function(e){
+      if(!e||e._hidden||e._locked)return;
+      if(e.type==="circle"||e.type==="arc"){add(e.pts[0],"center",null,e.id);
+        if(e.type==="arc"){add(pt(e.pts[0].x+e.r*Math.cos(e.a0),e.pts[0].y+e.r*Math.sin(e.a0)),"endpoint",null,e.id);
+          add(pt(e.pts[0].x+e.r*Math.cos(e.a1),e.pts[0].y+e.r*Math.sin(e.a1)),"endpoint",null,e.id);}
+        return;}
+      if(!e.pts)return;
+      var segs=entitySegments(e);
+      e.pts.forEach(function(v,i){
+        if(e.type==="dim"&&i===2)return;
+        var dir=null;
+        for(var j=0;j<segs.length;j++){
+          if(dist(segs[j][0],v)<1e-6){dir={x:segs[j][1].x-v.x,y:segs[j][1].y-v.y};break;}
+          if(dist(segs[j][1],v)<1e-6){dir={x:v.x-segs[j][0].x,y:v.y-segs[j][0].y};break;}
+        }
+        add(v,"endpoint",dir,e.id);
+      });
+      segs.forEach(function(sg){
+        add(mid(sg[0],sg[1]),"midpoint",{x:sg[1].x-sg[0].x,y:sg[1].y-sg[0].y},e.id);
+      });
+    });
+    return out;
+  }
+  function guideSnap(refs,p,opts){
+    opts=opts||{};var tol=opts.tol||300;
+    if(!refs||!refs.length)return null;
+    var lines=[];
+    refs.forEach(function(r){
+      if(!r||!r.point)return;
+      lines.push({kind:"水平",ref:r,point:r.point,dir:{x:1,y:0}});
+      lines.push({kind:"垂直",ref:r,point:r.point,dir:{x:0,y:1}});
+      if(r.dir&&(Math.abs(r.dir.x)>1e-9||Math.abs(r.dir.y)>1e-9)){
+        var L=Math.hypot(r.dir.x,r.dir.y);
+        /* 区間方向に垂直＝直角ガイド。水平/垂直とほぼ同じ場合は重複を避ける */
+        var px=-r.dir.y/L,py=r.dir.x/L;
+        if(Math.abs(Math.abs(px)-1)>0.02&&Math.abs(Math.abs(py)-1)>0.02)
+          lines.push({kind:"直角",ref:r,point:r.point,dir:{x:px,y:py}});
+      }
+    });
+    var cands=[];
+    lines.forEach(function(ln){
+      var dx=p.x-ln.point.x,dy=p.y-ln.point.y;
+      var t=dx*ln.dir.x+dy*ln.dir.y;
+      var q=pt(ln.point.x+ln.dir.x*t,ln.point.y+ln.dir.y*t);
+      var d=dist(p,q);
+      if(d<=tol)cands.push({point:q,d:d,guides:[ln],kind:ln.kind});
+    });
+    /* ガイド同士の交点（水平×垂直、水平×直角など） */
+    for(var i=0;i<lines.length;i++)for(var j=i+1;j<lines.length;j++){
+      var A=lines[i],B=lines[j];
+      var den=A.dir.x*B.dir.y-A.dir.y*B.dir.x;
+      if(Math.abs(den)<1e-9)continue;
+      var dx=B.point.x-A.point.x,dy=B.point.y-A.point.y;
+      var t=(dx*B.dir.y-dy*B.dir.x)/den;
+      var q=pt(A.point.x+A.dir.x*t,A.point.y+A.dir.y*t);
+      var d=dist(p,q);
+      if(d<=tol)cands.push({point:q,d:d,guides:[A,B],kind:"ガイド交点",cross:true});
+    }
+    if(!cands.length)return null;
+    cands.sort(function(a,b){
+      if(!!a.cross!==!!b.cross)return a.cross?-1:1;
+      return a.d-b.d;
+    });
+    var best=cands[0];
+    return{point:best.point,d:best.d,kind:best.kind,guides:best.guides,
+      ref:best.guides[0].ref,guide:best.kind};
+  }
+
   /* 延長: 線分端点を境界線分(延長含む)との交点まで伸ばす */
   function extendEndpoint(pts,endIdx,boundaries){
     var n=pts.length;if(n<2)return null;
@@ -651,7 +730,7 @@ var Engine=(function(){
   return{pt:pt,dist:dist,mid:mid,angleOf:angleOf,clone:clone,worldToScreen:worldToScreen,screenToWorld:screenToWorld,
     segIntersect:segIntersect,lineIntersect:lineIntersect,projOnSeg:projOnSeg,perpFoot:perpFoot,
     polyLength:polyLength,polygonArea:polygonArea,entitySegments:entitySegments,bbox:bbox,pointInPoly:pointInPoly,
-    snapCandidates:snapCandidates,snap:snap,extendEndpoint:extendEndpoint,breakPolyline:breakPolyline,
+    snapCandidates:snapCandidates,snap:snap,guideRefsFromEntities:guideRefsFromEntities,guideSnap:guideSnap,extendEndpoint:extendEndpoint,breakPolyline:breakPolyline,
     stretchEntities:stretchEntities,windowSelect:windowSelect,hitTest:hitTest,offsetEntity:offsetEntity,
     transformEntity:transformEntity,fmt:fmt,SNAP_PRIORITY:SNAP_PRIORITY};
 })();

@@ -22,33 +22,44 @@ function applyOrthoAngle(p,from){
   }
   return p;
 }
-function guideSnapPoint(w){
-  /* 直角・水平垂直ガイド: 支点（直前点・始点）と水平/垂直に揃う位置、直前区間への垂線方向へ吸着 */
-  var g=$("guideSnap");if(!g||!g.checked||!draft||!draft.pts.length)return null;
-  if(["poly","cloud","hatchTool","line","leader"].indexOf(draft.kind)<0)return null;
-  var tol=snapTolMm(),refs=[draft.pts[draft.pts.length-1]];
-  if(draft.pts.length>1)refs.push(draft.pts[0]);
-  var best=null,bd=tol;
-  refs.forEach(function(r){
-    [{x:w.x,y:r.y,k:"水平"},{x:r.x,y:w.y,k:"垂直"}].forEach(function(c){
-      var d=Engine.dist(w,c);if(d<bd){bd=d;best={point:{x:c.x,y:c.y},guide:c.k,ref:r};}
-    });
+function acquireTrackingRef(snap){
+  /* 端点・中点・中心に近づいたらガイド基準として取得（AutoCADのトラッキング相当、最大6点） */
+  if(!snap||["endpoint","midpoint","center"].indexOf(snap.type)<0)return;
+  var refs=Engine.guideRefsFromEntities(visibleEntities());
+  var hit=refs.filter(function(r){return r.type===snap.type&&Engine.dist(r.point,snap.point)<1;});
+  if(!hit.length)hit=[{point:snap.point,type:snap.type,dir:null,id:snap.ref&&snap.ref.id}];
+  hit.forEach(function(r){
+    trackingRefs=trackingRefs.filter(function(x){
+      return !(x.type===r.type&&Engine.dist(x.point,r.point)<1);});
+    trackingRefs.push(r);
   });
-  if(draft.pts.length>=2){
-    var a=draft.pts[draft.pts.length-2],b=draft.pts[draft.pts.length-1];
-    var dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy);
-    if(L>1){var ux=-dy/L,uy=dx/L,s=(w.x-b.x)*ux+(w.y-b.y)*uy;
-      var c2={x:b.x+ux*s,y:b.y+uy*s},d2=Engine.dist(w,c2);
-      if(d2<bd){bd=d2;best={point:c2,guide:"直角",ref:b};}}
+  while(trackingRefs.length>6)trackingRefs.shift();
+}
+function guideSnapPoint(w){
+  /* 端点・中点ガイド: 取得済み基準点／選択図形の端点・中点／作図中の支点を通る
+     水平・垂直・直角（区間に垂直）ガイド線へ吸着。ガイド交点も拾う。 */
+  var g=$("guideSnap");if(!g||!g.checked)return null;
+  if(tool==="select"||tool==="pan")return null;
+  var refs=trackingRefs.slice();
+  if(selection.length){
+    var sel=visibleEntities().filter(function(e){return selection.indexOf(e.id)>=0;});
+    refs=refs.concat(Engine.guideRefsFromEntities(sel));
   }
-  return best;
+  if(draft&&draft.pts&&draft.pts.length){
+    refs.push({point:draft.pts[draft.pts.length-1],type:"endpoint",
+      dir:draft.pts.length>=2?{x:draft.pts[draft.pts.length-1].x-draft.pts[draft.pts.length-2].x,
+        y:draft.pts[draft.pts.length-1].y-draft.pts[draft.pts.length-2].y}:null});
+    if(draft.pts.length>1)refs.push({point:draft.pts[0],type:"endpoint",dir:null});
+  }
+  if(!refs.length)return null;
+  return Engine.guideSnap(refs,w,{tol:snapTolMm()});
 }
 function pickPoint(screenP){
   var w=S2W(screenP),from=currentFrom();
   var snap=Engine.snap(visibleEntities(),w,{tol:snapTolMm(),enabled:snapEnabled,from:from,grid:gridStep()});
   if(snap)return{point:snap.point,snap:snap};
   var gs=guideSnapPoint(w);
-  if(gs)return{point:gs.point,snap:null,guide:gs.guide,guideRef:gs.ref};
+  if(gs)return{point:gs.point,snap:null,guide:gs.kind,guideRef:gs.ref,guides:gs.guides};
   return{point:applyOrthoAngle(w,from),snap:null};
 }
 function newEntity(type,pts,extra){
@@ -383,6 +394,8 @@ cv.addEventListener("pointermove",function(ev){
   var from=currentFrom();
   hoverSnap=Engine.snap(visibleEntities(),cursorWorld,
     {tol:snapTolMm(),enabled:snapEnabled,from:from,grid:gridStep()});
+  acquireTrackingRef(hoverSnap);
+  hoverGuide=hoverSnap?null:guideSnapPoint(cursorWorld);
   if(draft){
     var pick=pickPoint(sp);
     draft.preview=pick.point;
@@ -508,7 +521,7 @@ document.addEventListener("keydown",function(ev){
   if(ev.code==="Space"){spaceDown=true;ev.preventDefault();}
   if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==="z"){ev.preventDefault();doUndo();}
   else if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==="y"){ev.preventDefault();doRedo();}
-  else if(ev.key==="Escape"){draft=null;editMode=null;dragState=null;setTool("select");}
+  else if(ev.key==="Escape"){draft=null;editMode=null;dragState=null;trackingRefs=[];hoverGuide=null;setTool("select");}
   else if(ev.key==="Enter"){if(draft)finishDraft(false);}
   else if(ev.key==="Backspace"&&draft&&draft.pts.length){ev.preventDefault();draft.pts.pop();draw();}
   else if(ev.key==="Delete"||ev.key==="Backspace"){startEdit("delete");}

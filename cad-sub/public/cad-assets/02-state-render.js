@@ -16,7 +16,7 @@ function emptyDoc(){return{version:1,unit:"mm",name:"無題図面",layers:Engine
   entities:[],customBlocks:[],underlay:null};}
 var doc=emptyDoc();
 var view={cx:9000,cy:4500,scale:0.045};
-var tool="select", selection=[], draft=null, dragState=null, hoverSnap=null, cursorWorld={x:0,y:0};
+var tool="select", selection=[], draft=null, dragState=null, hoverSnap=null, hoverGuide=null, trackingRefs=[], cursorWorld={x:0,y:0};
 var snapEnabled={endpoint:true,center:true,intersection:true,midpoint:true,quadrant:true,perpendicular:true,tangent:true,nearest:false,grid:false};
 var SNAP_LABELS={endpoint:"端点",center:"中心",intersection:"交点",midpoint:"中点",quadrant:"四半円",perpendicular:"垂線",tangent:"接線",nearest:"近接",grid:"グリッド"};
 var undoStack=[],redoStack=[], underlayImg=null;
@@ -32,7 +32,7 @@ var TOOL_HINTS={
  select:"<b>選択</b>：クリックで選択、左→右ドラッグ＝窓選択（青・完全内包）、右→左＝交差選択（緑・接触）。□グリップで頂点編集、スタンプ／ブロックは<b>橙グリップ8方向</b>で拡縮（Shiftで縦横比固定の入/切、中心は移動）。Shift＋クリックで追加選択。",
  pan:"<b>画面移動</b>：ドラッグでパン。ホイール／ピンチで拡大縮小。",
  line:"<b>直線</b>：始点→終点。スナップ（端点・中点・中心・交点・垂線など）が効きます。座標は下のコマンド欄でも入力可（例 1000,2000 / @500,0）。",
- poly:"<b>連続線</b>：クリックで頂点追加、Enter／右クリックで確定、Cキーで閉じて確定、Backspaceで1点戻す。直角ガイドで支点と水平・垂直・直角に吸着します（F8で直交固定）。",
+ poly:"<b>連続線</b>：クリックで頂点追加、Enter／右クリックで確定、Cキーで閉じて確定、Backspaceで1点戻す。直角ガイドで支点と水平・垂直・直角に吸着します。既存図形の端点・中点に一度近づけると、その点を通る水平・垂直・直角ガイド線が取得され、ガイドへスナップできます（F8で直交固定）。",
  rect:"<b>矩形</b>：対角2点。Shiftで正方形。",
  circle:"<b>円</b>：中心→半径点。コマンド欄に半径数値を入れても確定できます。",
  arc:"<b>円弧</b>：始点→通過点→終点の3点円弧。",
@@ -192,6 +192,7 @@ function draw(){
     labelAt(be.pts[0],Engine.fmt(bsz.w)+" × "+Engine.fmt(bsz.h)+" mm（倍率 "+
       bsz.scaleX.toFixed(2)+" × "+bsz.scaleY.toFixed(2)+"）",-30);
   }
+  if(hoverGuide&&!printMode)drawGuideLines(hoverGuide);
   if(hoverSnap&&!printMode)drawSnapMarker(hoverSnap);
   if(!printMode){drawCrosshair();updateStatus();}
 }
@@ -639,6 +640,45 @@ function drawSnapMarker(snap){
   ctx.fillStyle="#fde68a";ctx.fillText(label,s.x+20,s.y-9);
   ctx.restore();
 }
+
+function drawGuideLines(g){
+  if(!g||!g.guides)return;
+  ctx.save();
+  g.guides.forEach(function(ln){
+    var a=W2S(ln.point),b=W2S(g.point);
+    ctx.strokeStyle=ln.kind==="直角"?"rgba(52,211,153,.85)":"rgba(245,158,11,.85)";
+    ctx.lineWidth=1.2;ctx.setLineDash([8,5]);
+    /* ガイド線は画面全体へ延長 */
+    var dx=ln.dir.x,dy=-ln.dir.y,L=Math.hypot(dx,dy)||1;dx/=L;dy/=L;
+    var R=Math.hypot(CW,CH);
+    ctx.beginPath();ctx.moveTo(a.x-dx*R,a.y-dy*R);ctx.lineTo(a.x+dx*R,a.y+dy*R);ctx.stroke();
+    ctx.setLineDash([]);
+    /* 基準点（端点・中点・中心）マーカー */
+    ctx.strokeStyle="#f59e0b";ctx.lineWidth=1.8;
+    var rt=ln.ref&&ln.ref.type;
+    if(rt==="midpoint"){ctx.beginPath();ctx.moveTo(a.x,a.y-9);ctx.lineTo(a.x+9,a.y+7);ctx.lineTo(a.x-9,a.y+7);ctx.closePath();ctx.stroke();}
+    else if(rt==="center"){ctx.beginPath();ctx.arc(a.x,a.y,8,0,Math.PI*2);ctx.stroke();}
+    else ctx.strokeRect(a.x-8,a.y-8,16,16);
+    /* 直角マーカー */
+    if(ln.kind==="直角"){
+      var ux=dx,uy=dy,vx=-uy,vy=ux,sz=15;
+      ctx.strokeStyle="#34d399";ctx.beginPath();
+      ctx.moveTo(b.x+ux*sz,b.y+uy*sz);ctx.lineTo(b.x+(ux+vx)*sz,b.y+(uy+vy)*sz);ctx.lineTo(b.x+vx*sz,b.y+vy*sz);ctx.stroke();
+    }
+  });
+  var s=W2S(g.point);
+  ctx.strokeStyle="#f59e0b";ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(s.x-11,s.y);ctx.lineTo(s.x+11,s.y);ctx.moveTo(s.x,s.y-11);ctx.lineTo(s.x,s.y+11);ctx.stroke();
+  var names=g.guides.map(function(ln){
+    var rt=ln.ref&&ln.ref.type;
+    return (rt==="midpoint"?"中点":rt==="center"?"中心":"端点")+ln.kind;}).join("×");
+  ctx.font="700 12px 'Noto Sans JP',sans-serif";
+  var label=(g.kind==="ガイド交点"?"ガイド交点（"+names+"）":names+"ガイド");
+  var w=ctx.measureText(label).width;
+  ctx.fillStyle="rgba(69,48,8,.92)";ctx.fillRect(s.x+14,s.y+8,w+12,20);
+  ctx.fillStyle="#fde68a";ctx.fillText(label,s.x+20,s.y+23);
+  ctx.restore();
+}
 function drawWindowRect(){
   var a=dragState.startScreen,b=dragState.curScreen;
   var crossing=b.x<a.x;
@@ -717,7 +757,7 @@ function labelAt(world,txt,dy){
 function updateStatus(){
   $("stX").textContent=Engine.fmt(cursorWorld.x);
   $("stY").textContent=Engine.fmt(cursorWorld.y);
-  $("stSnap").textContent=hoverSnap?(SNAP_LABELS[hoverSnap.type]||hoverSnap.type):"—";
+  $("stSnap").textContent=hoverSnap?(SNAP_LABELS[hoverSnap.type]||hoverSnap.type):(hoverGuide?hoverGuide.kind+"ガイド":"—");
   $("stZoom").textContent=view.scale>=1?view.scale.toFixed(2)+" px/mm":(1/view.scale).toFixed(0)+" mm/px";
   $("stCount").textContent=doc.entities.length;
   $("stSel").textContent=selection.length;

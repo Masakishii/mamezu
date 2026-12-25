@@ -38,17 +38,61 @@ function buildTabs(){
   showTab("prop");
 }
 function showTab(name){
-  document.querySelectorAll("#tabs button").forEach(function(b){b.classList.toggle("on",b.dataset.tab===name);});
-  document.querySelectorAll(".tabpage").forEach(function(p){p.classList.toggle("on",p.dataset.page===name);});
+  document.querySelectorAll("#tabs button").forEach(function(b){
+    b.classList.toggle("on",b.dataset.tab===name);
+    if(b.dataset.tab===name&&b.scrollIntoView)b.scrollIntoView({block:"nearest",inline:"nearest"});
+  });
+  document.querySelectorAll(".tabpage").forEach(function(p){
+    p.classList.toggle("on",p.dataset.page===name);
+    if(p.dataset.page===name)p.scrollTop=0;
+  });
   if(name==="io")refreshQty();
 }
 $("panelToggle").addEventListener("click",function(){$("panel").classList.toggle("open");});
+/* 保存・自己テスト表示は常時見えるチップから該当タブへ */
+[["saveChip","io"],["testChip","test"]].forEach(function(pair){
+  var el=$(pair[0]);if(!el)return;
+  el.title="タップで「"+(pair[1]==="io"?"集計・保存":"テスト")+"」タブを開く";
+  el.addEventListener("click",function(){showTab(pair[1]);$("panel").classList.add("open");});
+});
 function fillSelect(sel,items,value){
   sel.innerHTML="";
   items.forEach(function(it){
     var o=document.createElement("option");o.value=it[0];o.textContent=it[1];sel.appendChild(o);
   });
   if(value)sel.value=value;
+}
+
+var QUICK_COLORS=[
+ ["#f87171","赤"],["#fb923c","橙"],["#facc15","黄"],["#a3e635","黄緑"],
+ ["#34d399","緑"],["#22d3ee","シアン"],["#38bdf8","青"],["#818cf8","藍"],
+ ["#a78bfa","紫"],["#e879f9","マゼンタ"],["#f472b6","ピンク"],["#b45309","茶"],
+ ["#e8edf5","白"],["#94a3b8","灰"],["#64748b","濃灰"],["#111111","黒"]];
+function buildQuickPalette(){
+  var box=$("quickPalette");if(!box)return;box.innerHTML="";
+  QUICK_COLORS.forEach(function(c){
+    var b=document.createElement("button");
+    b.style.background=c[0];b.title=c[1]+" "+c[0];b.setAttribute("aria-label","色："+c[1]);
+    b.dataset.color=c[0];
+    b.classList.toggle("on",defaults.color===c[0]);
+    b.addEventListener("click",function(){
+      defaults.color=c[0];$("propColor").value=c[0];
+      applyToSelection({color:c[0]});
+      buildQuickPalette();
+      toast("色："+c[1]+(selection.length?"（選択図形へ適用）":"（次に描く図形）"));
+    });
+    box.appendChild(b);
+  });
+  var lb=document.createElement("button");
+  lb.className="layercol"+(defaults.color?"":" on");lb.textContent="レイヤー色に戻す";
+  lb.addEventListener("click",function(){
+    defaults.color=null;
+    if(selection.length){pushUndo();
+      selection.forEach(function(id){var e=byId(id);if(e)delete e.color;});
+      draw();scheduleAutosave();}
+    buildQuickPalette();toast("レイヤー色に戻しました");
+  });
+  box.appendChild(lb);
 }
 function buildStyleControls(){
   fillSelect($("styleLt"),LINETYPES.map(function(l){return[l[0],l[1]];}),defaults.lt);
@@ -67,7 +111,7 @@ function buildStyleControls(){
   $("arrowSize").addEventListener("change",function(){defaults.arrowSize=+$("arrowSize").value||320;});
   $("textSize").addEventListener("change",function(){defaults.textSize=+$("textSize").value||300;});
   $("propLw").addEventListener("change",function(){defaults.lw=+$("propLw").value;applyToSelection({lw:defaults.lw});});
-  $("propColor").addEventListener("change",function(){defaults.color=$("propColor").value;applyToSelection({color:defaults.color});});
+  $("propColor").addEventListener("change",function(){defaults.color=$("propColor").value;applyToSelection({color:defaults.color});buildQuickPalette();});
   $("propLayer").addEventListener("change",function(){
     if(selection.length)applyToSelection({layer:$("propLayer").value});
     else{doc.currentLayer=$("propLayer").value;refreshLayers();}
@@ -442,7 +486,9 @@ $("btnJsonSave").addEventListener("click",function(){
 });
 $("btnJsonLoad").addEventListener("click",function(){$("fileJson").click();});
 $("fileJson").addEventListener("change",function(){
-  var f=this.files[0];if(!f)return;
+  var f=this.files[0];this.value="";if(f)importJsonFile(f);
+});
+function importJsonFile(f){
   f.text().then(function(txt){
     var d=JSON.parse(txt);
     if(!d||!Array.isArray(d.entities))throw new Error("形式が違います");
@@ -450,8 +496,7 @@ $("fileJson").addEventListener("change",function(){
     loadUnderlayImage();refreshAll();zoomFit();
     toast("JSONを読み込みました（"+doc.entities.length+"件）");
   }).catch(function(err){toast("読込失敗："+err.message);});
-  this.value="";
-});
+}
 $("btnNew").addEventListener("click",function(){
   pushUndo();doc=emptyDoc();selection=[];draft=null;underlayImg=null;
   refreshAll();zoomFit();toast("新規図面（戻すで復旧可）");
@@ -463,11 +508,11 @@ $("btnSample").addEventListener("click",function(){
 $("btnUndo").addEventListener("click",doUndo);
 $("btnRedo").addEventListener("click",doRedo);
 $("btnPng").addEventListener("click",function(){
-  var keepSel=selection,keepSnap=hoverSnap;
-  selection=[];hoverSnap=null;draw();
+  var keepSel=selection,keepSnap=hoverSnap,keepGuide=hoverGuide;
+  selection=[];hoverSnap=null;hoverGuide=null;draw();
   cv.toBlob(function(blob){
     download((doc.name||"図面")+"_"+stamp()+".png",blob);
-    selection=keepSel;hoverSnap=keepSnap;draw();
+    selection=keepSel;hoverSnap=keepSnap;hoverGuide=keepGuide;draw();
     toast("PNGを書き出しました");
   });
 });
@@ -490,7 +535,9 @@ function loadUnderlayImage(){
 }
 $("btnUnder").addEventListener("click",function(){$("fileUnder").click();});
 $("fileUnder").addEventListener("change",function(){
-  var f=this.files[0];if(!f)return;this.value="";
+  var f=this.files[0];this.value="";if(f)importUnderFile(f);
+});
+function importUnderFile(f){
   function setUnder(dataUrl){
     pushUndo();
     doc.underlay={name:f.name,dataUrl:dataUrl,widthMm:+$("underW").value||20000,
@@ -516,7 +563,7 @@ $("fileUnder").addEventListener("change",function(){
     reader.onload=function(){setUnder(reader.result);};
     reader.readAsDataURL(f);
   }
-});
+}
 $("btnUnderApply").addEventListener("click",function(){
   if(!doc.underlay){toast("下絵がありません");return;}
   pushUndo();
@@ -572,13 +619,13 @@ function exportPdfNow(){
   var page=pdfPagePt(size),DPI=300;
   page.pxW=Math.round(page.wMm/25.4*DPI);page.pxH=Math.round(page.hMm/25.4*DPI);
   var pc=document.createElement("canvas");pc.width=page.pxW;pc.height=page.pxH;
-  var keep={ctx:ctx,CW:CW,CH:CH,DPR:DPR,view:view,sel:selection,snap:hoverSnap,draft:draft};
+  var keep={ctx:ctx,CW:CW,CH:CH,DPR:DPR,view:view,sel:selection,snap:hoverSnap,guide:hoverGuide,draft:draft};
   ctx=pc.getContext("2d");CW=page.pxW;CH=page.pxH;DPR=1;
   view={cx:page.wMm*sc/2,cy:page.hMm*sc/2,scale:page.pxW/(page.wMm*sc)};
-  selection=[];hoverSnap=null;draft=null;printMode=true;
+  selection=[];hoverSnap=null;hoverGuide=null;draft=null;printMode=true;
   try{draw();}finally{
     printMode=false;ctx=keep.ctx;CW=keep.CW;CH=keep.CH;DPR=keep.DPR;view=keep.view;
-    selection=keep.sel;hoverSnap=keep.snap;draft=keep.draft;draw();
+    selection=keep.sel;hoverSnap=keep.snap;hoverGuide=keep.guide;draft=keep.draft;draw();
   }
   pc.toBlob(function(blob){
     if(!blob){toast("PDF出力に失敗しました");return;}
@@ -687,7 +734,9 @@ $("btnDxfOut").addEventListener("click",function(){
 });
 $("btnDxfIn").addEventListener("click",function(){$("fileDxf").click();});
 $("fileDxf").addEventListener("change",function(){
-  var f=this.files[0];if(!f)return;this.value="";
+  var f=this.files[0];this.value="";if(f)importDxfFile(f);
+});
+function importDxfFile(f){
   f.text().then(function(txt){
     var ents=parseDxf(txt);
     if(!ents.length){toast("DXFから図形を読めませんでした");return;}
@@ -700,7 +749,7 @@ $("fileDxf").addEventListener("change",function(){
     refreshAll();zoomFit();
     toast("DXF読込："+ents.length+"件を追加");
   }).catch(function(err){toast("DXF読込失敗："+err.message);});
-});
+}
 function parseDxf(txt){
   var lines=txt.split(/\r\n|\r|\n/),pairs=[];
   for(var i=0;i+1<lines.length;i+=2)pairs.push([lines[i].trim(),lines[i+1]]);
@@ -752,6 +801,317 @@ function parseDxf(txt){
   flush();
   return ents;
 }
+
+/* ---------- SVG / CSV / JPG / ドラッグ＆ドロップ ---------- */
+function svgEsc(t){return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;")
+  .replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+function buildSvg(d){
+  var ents=d.entities.filter(function(e){
+    var l=d.layers.filter(function(x){return x.name===e.layer;})[0];return !l||l.visible;});
+  var minx=0,miny=0,maxx=10000,maxy=10000;
+  if(ents.length){minx=1e18;miny=1e18;maxx=-1e18;maxy=-1e18;
+    ents.forEach(function(e){var b=Engine.bbox(e);
+      minx=Math.min(minx,b.minx);miny=Math.min(miny,b.miny);
+      maxx=Math.max(maxx,b.maxx);maxy=Math.max(maxy,b.maxy);});}
+  var pad=Math.max(500,(maxx-minx)*0.05);minx-=pad;miny-=pad;maxx+=pad;maxy+=pad;
+  var W=maxx-minx,H=maxy-miny,out=[];
+  out.push('<?xml version="1.0" encoding="UTF-8"?>');
+  out.push('<svg xmlns="http://www.w3.org/2000/svg" data-cad="cad-sub" data-unit="mm" '+
+    'viewBox="'+minx+" "+(-maxy)+" "+W+" "+H+'" width="'+W+'mm" height="'+H+'mm">');
+  out.push("<title>"+svgEsc(d.name||"図面")+"（単位mm・Y上向き）</title>");
+  out.push('<rect x="'+minx+'" y="'+(-maxy)+'" width="'+W+'" height="'+H+'" fill="#ffffff"/>');
+  out.push('<g transform="scale(1,-1)">');
+  function style(e){
+    var l=d.layers.filter(function(x){return x.name===e.layer;})[0];
+    var col=e.color||(l?l.color:"#111111");
+    var pat=(ltDef(e.lt||"solid")[2]||[]).join(" ");
+    return ' data-layer="'+svgEsc(e.layer||"")+'" stroke="'+col+'" fill="none" stroke-width="'+
+      Math.max(8,(e.lw||0.5)*60)+'"'+(pat?' stroke-dasharray="'+pat+'"':"");
+  }
+  function ptsAttr(pts){return pts.map(function(q){return q.x.toFixed(1)+","+q.y.toFixed(1);}).join(" ");}
+  function textEl(x,y,txt,size,col,layer){
+    return '<text data-layer="'+svgEsc(layer||"")+'" transform="translate('+x+" "+y+
+      ') scale(1,-1)" font-size="'+(size||300)+'" font-family="sans-serif" font-weight="700" fill="'+
+      col+'">'+svgEsc(txt)+"</text>";
+  }
+  ents.forEach(function(e){
+    var l=d.layers.filter(function(x){return x.name===e.layer;})[0];
+    var col=e.color||(l?l.color:"#111111");
+    if(e.type==="line"||e.type==="leader"){
+      out.push('<polyline points="'+ptsAttr(e.pts)+'"'+style(e)+'/>');
+      if(e.type==="leader"&&e.text)out.push(textEl(e.pts[2].x,e.pts[2].y,e.text,e.size,col,e.layer));
+    }else if(e.type==="poly"||e.type==="rect"||e.type==="cloud"||e.type==="hatch"){
+      var fill=e.type==="hatch"?' fill="'+col+'" fill-opacity="0.22"':"";
+      out.push(((e.closed||e.type!=="poly")?'<polygon points="':'<polyline points="')+
+        ptsAttr(e.pts)+'"'+style(e).replace('fill="none"',fill||'fill="none"')+'/>');
+    }else if(e.type==="circle"){
+      out.push('<circle cx="'+e.pts[0].x+'" cy="'+e.pts[0].y+'" r="'+e.r+'"'+style(e)+'/>');
+    }else if(e.type==="arc"){
+      var a0=e.a0,a1=e.a1;if(a1<a0)a1+=Math.PI*2;
+      var sx=e.pts[0].x+e.r*Math.cos(a0),sy=e.pts[0].y+e.r*Math.sin(a0);
+      var ex=e.pts[0].x+e.r*Math.cos(a1),ey=e.pts[0].y+e.r*Math.sin(a1);
+      out.push('<path d="M '+sx+" "+sy+" A "+e.r+" "+e.r+" 0 "+((a1-a0)>Math.PI?1:0)+
+        " 1 "+ex+" "+ey+'"'+style(e)+'/>');
+    }else if(e.type==="text"){
+      out.push(textEl(e.pts[0].x,e.pts[0].y,e.text,e.size,col,e.layer));
+    }else if(e.type==="dim"){
+      var dp=resolveDimPoints(e);
+      out.push('<polyline points="'+ptsAttr(dp)+'"'+style(e)+'/>');
+      var mid=dp[2]||Engine.mid(dp[0],dp[1]);
+      out.push(textEl(mid.x,mid.y,dimText(e),340,col,e.layer));
+    }else if(e.type==="block"){
+      var st=stampDef(e.blockId),sz=blockSizeMm(e);
+      if(st&&st.svg){
+        out.push('<g data-layer="'+svgEsc(e.layer||"")+'" transform="translate('+e.pts[0].x+" "+
+          e.pts[0].y+') rotate('+(e.rot||0)+') scale(1,-1)"><image x="'+(-sz.w/2)+'" y="'+(-sz.h/2)+
+          '" width="'+sz.w+'" height="'+sz.h+'" href="data:image/svg+xml;charset=utf-8,'+
+          encodeURIComponent(st.svg)+'"/></g>');
+      }else{
+        out.push(textEl(e.pts[0].x,e.pts[0].y,blockName(e.blockId),360,col,e.layer));
+      }
+    }
+  });
+  out.push("</g></svg>");
+  return out.join("\n");
+}
+function parseSvg(txt){
+  var dom=new DOMParser().parseFromString(txt,"image/svg+xml");
+  if(dom.querySelector("parsererror"))throw new Error("SVGとして読めません");
+  var ents=[];
+  function matMul(m,n){return[m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],
+    m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]];}
+  function parseTransform(t){
+    var m=[1,0,0,1,0,0];if(!t)return m;
+    var re=/(matrix|translate|scale|rotate)\s*\(([^)]*)\)/g,mm;
+    while((mm=re.exec(t))){
+      var v=mm[2].split(/[\s,]+/).filter(Boolean).map(Number),n=[1,0,0,1,0,0];
+      if(mm[1]==="matrix"&&v.length>=6)n=v.slice(0,6);
+      else if(mm[1]==="translate")n=[1,0,0,1,v[0]||0,v[1]||0];
+      else if(mm[1]==="scale")n=[v[0]||1,0,0,v.length>1?v[1]:v[0]||1,0,0];
+      else if(mm[1]==="rotate"){var a=(v[0]||0)*Math.PI/180,c=Math.cos(a),sn=Math.sin(a);
+        n=[c,sn,-sn,c,0,0];
+        if(v.length>=3)n=matMul(matMul([1,0,0,1,v[1],v[2]],n),[1,0,0,1,-v[1],-v[2]]);}
+      m=matMul(m,n);
+    }
+    return m;
+  }
+  function apply(m,x,y){return{x:m[0]*x+m[2]*y+m[4],y:m[1]*x+m[3]*y+m[5]};}
+  function num(el,name,def){var v=parseFloat(el.getAttribute(name));return isNaN(v)?(def||0):v;}
+  function add(e,el){
+    e.id=uid();e.layer=el.getAttribute("data-layer")||doc.currentLayer;
+    e.lt="solid";e.lw=0.5;
+    var col=el.getAttribute("stroke")||el.getAttribute("fill");
+    if(col&&/^#[0-9a-f]{6}$/i.test(col))e.color=col;
+    ents.push(e);
+  }
+  function parsePoints(str,m){
+    var nums=String(str||"").split(/[\s,]+/).filter(Boolean).map(Number),pts=[];
+    for(var i=0;i+1<nums.length;i+=2)pts.push(apply(m,nums[i],nums[i+1]));
+    return pts;
+  }
+  function parsePath(d,m){
+    var toks=String(d||"").match(/[MLHVCSQAZmlhvcsqaz]|-?\d*\.?\d+(?:e[-+]?\d+)?/g)||[];
+    var i=0,cmd="",cur={x:0,y:0},start=null,pts=[],closed=false;
+    function isCmd(t){return /^[A-Za-z]$/.test(t);}
+    function nextNum(){return parseFloat(toks[i++]);}
+    while(i<toks.length){
+      if(isCmd(toks[i]))cmd=toks[i++];
+      var rel=cmd===cmd.toLowerCase(),C=cmd.toUpperCase();
+      if(C==="Z"){closed=true;if(start)cur=start;continue;}
+      if(C==="M"||C==="L"){
+        var x=nextNum(),y=nextNum();if(rel){x+=cur.x;y+=cur.y;}
+        cur={x:x,y:y};if(C==="M"&&!start)start=cur;
+        pts.push(apply(m,cur.x,cur.y));
+        if(C==="M")cmd=rel?"l":"L";
+      }else if(C==="H"){var hx=nextNum();cur={x:rel?cur.x+hx:hx,y:cur.y};pts.push(apply(m,cur.x,cur.y));}
+      else if(C==="V"){var vy=nextNum();cur={x:cur.x,y:rel?cur.y+vy:vy};pts.push(apply(m,cur.x,cur.y));}
+      else if(C==="C"||C==="S"||C==="Q"){
+        var n=C==="C"?6:4,vals=[];
+        for(var k=0;k<n;k++)vals.push(nextNum());
+        var p0=cur,p3=C==="Q"?{x:vals[2],y:vals[3]}:{x:vals[4],y:vals[5]};
+        if(rel){p3={x:p0.x+p3.x,y:p0.y+p3.y};}
+        for(var t2=1;t2<=12;t2++){var tt=t2/12;
+          /* 制御点は近似として直線補間でサンプリング（曲線は折れ線化） */
+          pts.push(apply(m,p0.x+(p3.x-p0.x)*tt,p0.y+(p3.y-p0.y)*tt));}
+        cur=p3;
+      }else if(C==="A"){
+        var av=[];for(var k2=0;k2<7;k2++)av.push(nextNum());
+        cur={x:rel?cur.x+av[5]:av[5],y:rel?cur.y+av[6]:av[6]};
+        pts.push(apply(m,cur.x,cur.y));
+      }else break;
+    }
+    return{pts:pts,closed:closed};
+  }
+  function walk(el,m){
+    var nm=(el.localName||"").toLowerCase();
+    var mm=matMul(m,parseTransform(el.getAttribute&&el.getAttribute("transform")));
+    if(nm==="line"){
+      add({type:"line",pts:[apply(mm,num(el,"x1"),num(el,"y1")),apply(mm,num(el,"x2"),num(el,"y2"))]},el);
+    }else if(nm==="polyline"||nm==="polygon"){
+      var pts=parsePoints(el.getAttribute("points"),mm);
+      if(pts.length>=2)add({type:"poly",pts:pts,closed:nm==="polygon"},el);
+    }else if(nm==="rect"){
+      var x=num(el,"x"),y=num(el,"y"),w=num(el,"width"),h=num(el,"height");
+      if(w&&h)add({type:"rect",closed:true,pts:[apply(mm,x,y),apply(mm,x+w,y),
+        apply(mm,x+w,y+h),apply(mm,x,y+h)]},el);
+    }else if(nm==="circle"){
+      var c=apply(mm,num(el,"cx"),num(el,"cy"));
+      var r=num(el,"r")*Math.hypot(mm[0],mm[1]);
+      if(r>0)add({type:"circle",pts:[c],r:r},el);
+    }else if(nm==="ellipse"){
+      var c2=apply(mm,num(el,"cx"),num(el,"cy")),rx=num(el,"rx"),ry=num(el,"ry"),ep=[];
+      for(var i=0;i<36;i++){var a=i/36*Math.PI*2;
+        ep.push(apply(mm,num(el,"cx")+rx*Math.cos(a),num(el,"cy")+ry*Math.sin(a)));}
+      if(rx&&ry)add({type:"poly",pts:ep,closed:true},el);
+    }else if(nm==="path"){
+      var pr=parsePath(el.getAttribute("d"),mm);
+      if(pr.pts.length>=2)add({type:"poly",pts:pr.pts,closed:pr.closed},el);
+    }else if(nm==="text"){
+      var tx=num(el,"x"),ty=num(el,"y");
+      var tr=el.getAttribute("transform")||"";
+      var tm=/translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)/.exec(tr);
+      if(tm&&(tx===0&&ty===0)){tx=parseFloat(tm[1]);ty=parseFloat(tm[2]);
+        /* 自前SVGの文字は translate+scale(1,-1) 済み。親行列だけ適用 */
+        var p=apply(m,tx,ty);
+        add({type:"text",pts:[p],text:el.textContent.trim(),
+          size:num(el,"font-size",300)},el);
+      }else{
+        add({type:"text",pts:[apply(mm,tx,ty)],text:el.textContent.trim(),
+          size:num(el,"font-size",300)},el);
+      }
+    }
+    Array.prototype.forEach.call(el.children||[],function(ch){walk(ch,mm);});
+  }
+  walk(dom.documentElement,[1,0,0,1,0,0]);
+  return ents;
+}
+function addImported(ents,label){
+  if(!ents.length){toast(label+"から図形を読めませんでした");return;}
+  pushUndo();
+  ents.forEach(function(e){
+    if(!doc.layers.some(function(l){return l.name===e.layer;}))
+      doc.layers.push({name:e.layer,color:"#e8edf5",visible:true,locked:false});
+    doc.entities.push(e);
+  });
+  refreshAll();zoomFit();
+  toast(label+"読込："+ents.length+"件を追加");
+}
+function importSvgFile(f){
+  f.text().then(function(txt){addImported(parseSvg(txt),"SVG");})
+    .catch(function(err){toast("SVG読込失敗："+err.message);});
+}
+/* 図形CSV: type,layer,pts(x:y;x:y),r,text,size,color ／ 簡易形 x,y,label・x1,y1,x2,y2・x,y,r にも対応 */
+function buildEntityCsv(d){
+  var rows=[["type","layer","pts","r","text","size","color"]];
+  d.entities.forEach(function(e){
+    rows.push([e.type,e.layer||"",e.pts.map(function(q){
+      return Math.round(q.x)+":"+Math.round(q.y);}).join(";"),
+      e.r?Math.round(e.r):"",e.text||"",e.size||"",e.color||""]);
+  });
+  return "﻿"+rows.map(function(r){return r.map(function(c){
+    return '"'+String(c).replace(/"/g,'""')+'"';}).join(",");}).join("\r\n");
+}
+function parseCsvRows(txt){
+  var rows=[],row=[],cell="",q=false;
+  txt=String(txt).replace(/^﻿/,"");
+  for(var i=0;i<txt.length;i++){
+    var ch=txt[i];
+    if(q){if(ch==='"'){if(txt[i+1]==='"'){cell+='"';i++;}else q=false;}else cell+=ch;}
+    else if(ch==='"')q=true;
+    else if(ch===","){row.push(cell);cell="";}
+    else if(ch==="\n"||ch==="\r"){if(ch==="\r"&&txt[i+1]==="\n")i++;
+      row.push(cell);cell="";if(row.some(function(c){return c.trim()!=="";}))rows.push(row);row=[];}
+    else cell+=ch;
+  }
+  row.push(cell);if(row.some(function(c){return c.trim()!=="";}))rows.push(row);
+  return rows;
+}
+function parseEntityCsv(txt){
+  var rows=parseCsvRows(txt);if(rows.length<2)return[];
+  var head=rows[0].map(function(h){return h.trim().toLowerCase();});
+  function idx(names){for(var i=0;i<names.length;i++){var j=head.indexOf(names[i]);if(j>=0)return j;}return -1;}
+  var iType=idx(["type","種別"]),iLayer=idx(["layer","レイヤー"]),iPts=idx(["pts","points","座標"]),
+    iR=idx(["r","radius","半径"]),iText=idx(["text","label","文字","名前"]),iSize=idx(["size","文字高"]),
+    iColor=idx(["color","色"]),iX=idx(["x"]),iY=idx(["y"]),
+    iX1=idx(["x1"]),iY1=idx(["y1"]),iX2=idx(["x2"]),iY2=idx(["y2"]);
+  var ents=[];
+  rows.slice(1).forEach(function(r){
+    function v(i){return i>=0?(r[i]||"").trim():"";}
+    function n(i){return parseFloat(v(i));}
+    var type=v(iType)||(iX1>=0?"line":(iR>=0&&v(iR)?"circle":"point"));
+    var e=null;
+    if(iPts>=0&&v(iPts)){
+      var pts=v(iPts).split(";").map(function(pair){
+        var a=pair.split(":");return{x:parseFloat(a[0]),y:parseFloat(a[1])};})
+        .filter(function(q){return isFinite(q.x)&&isFinite(q.y);});
+      if(pts.length)e={type:type==="point"?"text":type,pts:pts};
+    }else if(type==="line"&&iX1>=0){
+      e={type:"line",pts:[{x:n(iX1),y:n(iY1)},{x:n(iX2),y:n(iY2)}]};
+    }else if(iX>=0&&iY>=0){
+      if(type==="circle")e={type:"circle",pts:[{x:n(iX),y:n(iY)}],r:n(iR)||500};
+      else e={type:"text",pts:[{x:n(iX),y:n(iY)}],text:v(iText)||"点",size:n(iSize)||300};
+    }
+    if(!e||!e.pts||!e.pts.length||e.pts.some(function(q){return !isFinite(q.x)||!isFinite(q.y);}))return;
+    if(["line","poly","rect","circle","arc","text","leader","cloud","hatch"].indexOf(e.type)<0)e.type="poly";
+    if(e.type==="rect"||e.type==="cloud"||e.type==="hatch")e.closed=true;
+    if(v(iR)&&e.type==="circle")e.r=n(iR);
+    if(v(iText)&&e.type!=="circle")e.text=v(iText);
+    if(v(iSize))e.size=n(iSize);
+    e.id=uid();e.layer=v(iLayer)||doc.currentLayer;e.lt="solid";e.lw=0.5;
+    if(/^#[0-9a-f]{6}$/i.test(v(iColor)))e.color=v(iColor);
+    ents.push(e);
+  });
+  return ents;
+}
+function importCsvFile(f){
+  f.text().then(function(txt){addImported(parseEntityCsv(txt),"CSV");})
+    .catch(function(err){toast("CSV読込失敗："+err.message);});
+}
+function exportImage(kind){
+  var keepSel=selection,keepSnap=hoverSnap,keepGuide=hoverGuide,keepPrint=printMode;
+  selection=[];hoverSnap=null;hoverGuide=null;
+  if(kind==="jpg")printMode=true;
+  draw();
+  cv.toBlob(function(blob){
+    download((doc.name||"図面")+"_"+stamp()+"."+(kind==="jpg"?"jpg":"png"),blob);
+    selection=keepSel;hoverSnap=keepSnap;hoverGuide=keepGuide;printMode=keepPrint;draw();
+    toast(kind.toUpperCase()+"を書き出しました");
+  },kind==="jpg"?"image/jpeg":"image/png",0.92);
+}
+function handleDroppedFile(f){
+  var name=(f.name||"").toLowerCase();
+  if(/\.json$/.test(name))importJsonFile(f);
+  else if(/\.dxf$/.test(name))importDxfFile(f);
+  else if(/\.svg$/.test(name))importSvgFile(f);
+  else if(/\.csv$/.test(name))importCsvFile(f);
+  else if(/\.pdf$/.test(name)||/^image\//.test(f.type))importUnderFile(f);
+  else toast("未対応の形式です："+f.name+"（JSON/DXF/SVG/CSV/PDF/画像）");
+}
+function initFileMenus(){
+  var bind=function(id,fn){var el=$(id);if(el)el.addEventListener("click",fn);};
+  bind("btnSvgOut",function(){
+    download((doc.name||"図面")+"_"+stamp()+".svg",buildSvg(doc),"image/svg+xml");
+    toast("SVGを書き出しました（mm・ベクター）");});
+  bind("btnSvgIn",function(){$("fileSvg").click();});
+  bind("btnCsvIn",function(){$("fileCsv").click();});
+  bind("btnEntityCsv",function(){
+    download("図形一覧_"+stamp()+".csv",buildEntityCsv(doc),"text/csv;charset=utf-8");
+    toast("図形CSVを書き出しました（再読込可）");});
+  bind("btnJpg",function(){exportImage("jpg");});
+  var fs=$("fileSvg");if(fs)fs.addEventListener("change",function(){
+    var f=this.files[0];this.value="";if(f)importSvgFile(f);});
+  var fc=$("fileCsv");if(fc)fc.addEventListener("change",function(){
+    var f=this.files[0];this.value="";if(f)importCsvFile(f);});
+  var stage=$("stage");
+  if(stage){
+    stage.addEventListener("dragover",function(ev){ev.preventDefault();});
+    stage.addEventListener("drop",function(ev){
+      ev.preventDefault();
+      Array.prototype.forEach.call(ev.dataTransfer.files||[],handleDroppedFile);
+    });
+  }
+}
+
 /* ---------- 自己テスト ---------- */
 function runSelfTests(){
   var results=[];
@@ -893,6 +1253,38 @@ function runSelfTests(){
     var e={id:"o",type:"line",pts:[{x:0,y:0},{x:4000,y:0}],layer:"新設"};
     var c=Engine.offsetEntity(e,500,{x:2000,y:1000});
     return Math.abs(Math.abs(c.pts[0].y)-500)<1&&c.pts[0].y>0;
+  });
+
+  check("ガイド：端点・中点の水平／垂直／直角へ吸着",function(){
+    var ents=[{id:"g1",type:"line",pts:[{x:0,y:0},{x:4000,y:0}]},
+              {id:"g2",type:"line",pts:[{x:0,y:3000},{x:3000,y:6000}]}];
+    var refs=Engine.guideRefsFromEntities(ents);
+    var refs1=Engine.guideRefsFromEntities([ents[0]]);
+    var h=Engine.guideSnap(refs1,{x:9000,y:120},{tol:300});
+    var v=Engine.guideSnap(refs1,{x:4120,y:9000},{tol:300});
+    var mid=refs.filter(function(r){return r.type==="midpoint";})[0];
+    var perp=Engine.guideSnap([refs.filter(function(r){
+      return r.type==="endpoint"&&r.point.x===0&&r.point.y===3000;})[0]],
+      {x:1620,y:1380},{tol:300});
+    return refs.some(function(r){return r.type==="endpoint";})&&mid&&mid.point.x===2000&&
+      h&&h.point.y===0&&h.kind==="水平"&&v&&v.point.x===4000&&v.kind==="垂直"&&
+      perp&&perp.kind==="直角";
+  });
+  check("ガイド交点：水平×垂直の交点へ吸着",function(){
+    var refs=[{point:{x:0,y:1000},type:"endpoint",dir:null},
+              {point:{x:5000,y:0},type:"midpoint",dir:null}];
+    var g=Engine.guideSnap(refs,{x:5120,y:1120},{tol:300});
+    return g&&g.kind==="ガイド交点"&&Math.abs(g.point.x-5000)<1&&Math.abs(g.point.y-1000)<1&&
+      g.guides.length===2;
+  });
+  check("SVG書出・図形CSV往復",function(){
+    var svg=buildSvg(sampleDoc());
+    var ents=parseEntityCsv(buildEntityCsv(sampleDoc()));
+    var simple=parseEntityCsv("x,y,label\r\n100,200,点A\r\n");
+    var line=parseEntityCsv("x1,y1,x2,y2\r\n0,0,3000,0\r\n");
+    return svg.indexOf('data-unit="mm"')>=0&&svg.indexOf("<circle")>=0&&
+      svg.indexOf("解体範囲")>=0&&ents.length>=10&&
+      simple.length===1&&simple[0].text==="点A"&&line.length===1&&line[0].type==="line";
   });
   var list=$("testList");list.innerHTML="";
   var pass=0;
@@ -1079,7 +1471,7 @@ function ncBackupInit(){
 }
 
 /* ---------- 初期化 ---------- */
-buildTools();buildTabs();buildStyleControls();ncBackupInit();
+buildTools();buildTabs();buildStyleControls();buildQuickPalette();ncBackupInit();initFileMenus();
 (function init(){
   var restored=false;
   try{

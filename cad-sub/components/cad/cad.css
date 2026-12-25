@@ -125,3 +125,35 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .ncrow{display:flex;align-items:center;gap:6px;padding:5px 6px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--ink)}
 .ncrow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ncrow button{min-height:32px;padding:2px 8px;font-size:12px}
+
+/* ── 表示位置・重なり・スクロール修正（集計・保存・自己テストが見えない問題） ── */
+/* 上部バー: overflow-x:auto だとメニュー（絶対配置）が縦に切り取られるため折り返し表示に */
+#topbar{flex-wrap:wrap;overflow:visible;position:relative;z-index:90}
+.menuPanel{z-index:120;max-height:calc(100dvh - 90px);overflow-y:auto}
+/* 保存・自己テストのチップは常時表示（スマホでも消さない）。タップで該当タブを開く */
+#topbar .chip{display:inline-flex;align-items:center;cursor:pointer}
+#saveChip,#testChip{flex:none}
+/* 右パネル: タブ行は固定、本文だけスクロール。子要素が潰れて見えなくなるのを防ぐ */
+#panel{min-height:0}
+#tabs{flex:none;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+#tabs button{flex:1 0 auto;padding:8px 7px;font-size:12.5px;white-space:nowrap}
+.tabpage{flex:1 1 auto;min-height:0;overscroll-behavior:contain}
+.tabpage>*{flex:none}
+#qtyInfo{max-height:36dvh;overflow-y:auto}
+#testList{max-height:none}
+#blockGrid{max-height:52dvh;overflow-y:auto;padding-right:2px;align-content:start}
+@media (max-width:900px){
+  /* スマホ: チップを消さず、パネル切替と並べて先頭に。集計・保存／テストへ常時到達可能に */
+  #topbar .chip{display:inline-flex;font-size:11px;padding:4px 7px}
+  #panelToggle{order:-1}
+  #saveChip{order:-1}
+  #testChip{order:-1}
+  #panel{top:20dvh}
+  #tabs button{padding:9px 8px}
+}
+
+/* カラーパレット（クイック選択） */
+#quickPalette{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+#quickPalette button{min-height:34px;min-width:0;padding:0;border-radius:8px;border:2px solid var(--line)}
+#quickPalette button.on{border-color:#fff;box-shadow:0 0 0 2px var(--acc)}
+#quickPalette button.layercol{grid-column:span 4;background:var(--panel2);color:var(--ink);font-size:12px;font-weight:700}

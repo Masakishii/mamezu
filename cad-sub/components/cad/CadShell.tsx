@@ -23,14 +23,19 @@ export default function CadShell() {
           <span className="menuWrap"><button className="menuBtn" data-menu="menuOut">⬇ 書出 ▾</button>
             <span className="menuPanel" id="menuOut">
               <button id="btnDxfOut">DXF書出</button>
+              <button id="btnSvgOut">SVG書出（ベクター）</button>
               <button id="btnPdfOut">PDF出力</button>
-              <button id="btnPng">PNG</button>
-              <button id="btnCsv2">数量CSV</button>
+              <button id="btnPng">PNG書出</button>
+              <button id="btnJpg">JPG書出（白地）</button>
+              <button id="btnCsv2">数量CSV書出</button>
+              <button id="btnEntityCsv">図形CSV書出（再読込可）</button>
             </span></span>
           <span className="menuWrap"><button className="menuBtn" data-menu="menuIn">⬆ 読込 ▾</button>
             <span className="menuPanel" id="menuIn">
               <button id="btnDxfIn">DXF読込</button>
-              <button id="btnUnder">PDF/画像下絵</button>
+              <button id="btnSvgIn">SVG読込</button>
+              <button id="btnCsvIn">CSV読込（図形・座標）</button>
+              <button id="btnUnder">PDF/画像下絵（PNG・JPG等）</button>
             </span></span>
           <span className="menuWrap"><button className="menuBtn" data-menu="menuNc">☁ Nextcloud ▾</button>
             <span className="menuPanel" id="menuNc">
@@ -45,6 +50,8 @@ export default function CadShell() {
           <input type="file" id="fileJson" accept=".json,application/json" hidden />
           <input type="file" id="fileDxf" accept=".dxf" hidden />
           <input type="file" id="fileUnder" accept=".pdf,image/*,application/pdf" hidden />
+          <input type="file" id="fileSvg" accept=".svg,image/svg+xml" hidden />
+          <input type="file" id="fileCsv" accept=".csv,text/csv" hidden />
         </header>
 
         <div id="main">
@@ -77,7 +84,9 @@ export default function CadShell() {
                   <option value="0.9">線幅 0.9</option><option value="1.6">線幅 1.6</option><option value="2.8">線幅 2.8</option>
                 </select>
               </div>
-              <p className="note">上の変更は<b>選択中の図形</b>へ即時適用。未選択時は次に描く図形の既定になります（色は「レイヤー色」優先、変更すると個別色）。</p>
+              <h3>カラーパレット（クイック選択）</h3>
+              <div id="quickPalette" aria-label="カラーパレット"></div>
+              <p className="note">上の変更は<b>選択中の図形</b>へ即時適用。未選択時は次に描く図形の既定になります（色は「レイヤー色」優先、変更すると個別色）。パレットの「レイヤー色」で個別色を解除できます。</p>
               <h3>スタンプ／ブロック拡縮</h3>
               <div id="blockSizePanel">
                 <div className="grid2">
@@ -106,7 +115,7 @@ export default function CadShell() {
               <div className="row">
                 <label className="chk"><input type="checkbox" id="mirrorCopy" defaultChecked />鏡像は複写</label>
                 <label className="chk"><input type="checkbox" id="ortho" />直交 (F8)</label>
-                <label className="chk"><input type="checkbox" id="guideSnap" defaultChecked />直角ガイド</label>
+                <label className="chk"><input type="checkbox" id="guideSnap" defaultChecked />端点・中点ガイド（水平・垂直・直角）</label>
                 <label className="chk"><input type="checkbox" id="leaderFree" defaultChecked />引出文字フリー移動</label>
                 <label className="chk"><input type="checkbox" id="angleSnap" defaultChecked />角度15°</label>
               </div>
@@ -257,7 +266,11 @@ export default function CadShell() {
               <p className="note">・<b>自動保存</b>：編集のたびにこのブラウザへ保存し、再訪時に復旧します（試作段階）。<br />
               ・<b>JSON</b>：図面全体（レイヤー・寸法・オリジナルブロック含む）の保存／読込。<br />
               ・<b>DXF</b>：mm単位宣言（INSUNITS=4）・レイヤー・線種付きで書き出し。読込はLINE／LWPOLYLINE／CIRCLE／ARC／TEXT／POINTに対応。<br />
-              ・<b>Nextcloud直接保存</b>：上の接続設定（ブラウザ保存）で保存・読込できます。自動バックアップ先にも選べます。</p>
+              ・<b>Nextcloud直接保存</b>：上の接続設定（ブラウザ保存）で保存・読込できます。自動バックアップ先にも選べます。<br />
+              ・<b>SVG</b>：mm・ベクターで書出。読込はline／polyline／polygon／rect／circle／ellipse／path（曲線は折れ線化）／textに対応（transform反映）。<br />
+              ・<b>CSV</b>：数量CSVと図形CSV（再読込可）を書出。読込は図形CSV形式のほか x,y,label／x1,y1,x2,y2／x,y,r の簡易形に対応。<br />
+              ・<b>PNG／JPG</b>：画面書出（JPGは白地）。PDF・画像（PNG／JPG等）は下絵として読込（PDFは1ページ目）。<br />
+              ・<b>ドラッグ＆ドロップ</b>：JSON／DXF／SVG／CSV／PDF／画像をキャンバスへ落とすと形式別に読み込みます。</p>
               <h3>未実装（組み込み段階）</h3>
               <p className="note">フィレット／面取り、トリムの高度化、PDFベクター取り込み・ページ編集、変更履歴（雲マーク＋改訂番号の対応付け）。スタンプブロックは共通マスター3,742点＋合体パック167点＝白黒3,909点＋分類別カラー3,909点を圧縮埋め込み済み。絵文字はUnicode全カテゴリ（顔・人・動物・食べ物・乗り物・道具・記号・旗等）を圧縮埋め込みし、番号系（通り芯・丸数字・部屋・階・設備・検査/写真・レベル等）は生成して大量追加済み。ブロック配置時は絵柄だけ表示し、後ろに三角・丸・四角のプレースホルダは描きません。描画エンジン（連続線・スナップ・座標変換）は分離して自己テストで守る構成です。</p>
               <h3>操作メモ</h3>

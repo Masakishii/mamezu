@@ -9,6 +9,6 @@ export function GET() {
     route: "/cad",
     unit: "mm",
     nextcloud: "not-connected",
-    ui: "icons-menu-nextcloud-v2",
+    ui: "files-guide-v3",
   });
 }
