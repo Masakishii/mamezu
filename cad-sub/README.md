@@ -9,7 +9,8 @@
 - 豆図（mamezu-table）と同じ Next 15 / React 19、standalone 出力、pm2 起動形
 - ログイン保護なし・公開方針（2026-12-25本人決定。Nextcloud接続情報はブラウザ保存のため公開しても漏れない）
 - 2026-12-25夜にVPSへ切り替え済み（pm2 `cad-sub`、ポート3006、https://mamezu.thanksadd.xyz 。豆図本体版 pm2 `mamezu-mobile` は停止したまま残置、戻し方は手順メモ参照）
-- Nextcloud 直接保存は未接続（接続情報は将来も画面設定・ブラウザ保存、`.env` に置かない）
+- Nextcloud 直接保存対応（接続情報は画面設定・ブラウザ保存、`.env` に置かない）
+- 詳細仕様書・機能一覧: `docs/CADサブ_詳細仕様書.md` / `docs/CADサブ_機能一覧.md`（PDFは your_files）
 
 ## 構成
 
