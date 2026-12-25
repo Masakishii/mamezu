@@ -20,6 +20,7 @@ const PDF_JS_CDN =
 const DATA_FILES: Array<{ id: string; path: string }> = [
   { id: "stampBlockData", path: "/cad-assets/data/stamp-blocks.txt" },
   { id: "emojiBlockData", path: "/cad-assets/data/emoji-blocks.txt" },
+  { id: "catBlockData", path: "/cad-assets/data/cat-blocks.txt" },
 ];
 
 const SCRIPTS = [

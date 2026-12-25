@@ -1233,6 +1233,11 @@ function runSelfTests(){
       return it.svg.indexOf("#111111")<0&&/#[0-9a-f]{6}/i.test(it.svg);})&&
       !!stampDef("cstamp:"+STAMP_BLOCKS[0].id);
   });
+  check("丸猫スタンプ50点×白黒・カラー100種",function(){
+    return CAT_BLOCKS.length===100&&
+      !!stampDef("cat:blobcat_helmet")&&!!stampDef("catc:blobcat_helmet")&&
+      stampDef("catc:blobcat_helmet").svg.indexOf("#111111")<0;
+  });
   check("PDF：A3横ページ寸法（420×297mm→pt）",function(){
     var pg=pdfPagePt("A3");
     return Math.abs(pg.wPt-1190.55)<1&&Math.abs(pg.hPt-841.89)<1;
@@ -1536,7 +1541,7 @@ buildTools();buildTabs();buildStyleControls();buildQuickPalette();ncBackupInit()
   refreshAll();
   resizeCanvas();zoomFit();
   refreshBlockCats();updateBlockHead();
-  runSelfTests();updateUndoBtns();loadStampBlocks();loadEmojiBlocks();
+  runSelfTests();updateUndoBtns();loadStampBlocks();loadEmojiBlocks();loadCatBlocks();
   if(restored)toast("前回の図面を自動保存から復旧しました（サンプルは上部ボタン）");
   else toast("サンプル図面です。連続線（PL）や寸法（DIM）から触ってみてください");
 })();

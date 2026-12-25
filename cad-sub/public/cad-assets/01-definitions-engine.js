@@ -70,7 +70,7 @@ function ltDef(id){for(var i=0;i<LINETYPES.length;i++)if(LINETYPES[i][0]===id)re
 function blockDef(id){for(var i=0;i<BLOCKS.length;i++)if(BLOCKS[i][0]===id)return BLOCKS[i];return null;}
 var STAMP_BLOCKS=[],COLOR_BLOCKS=[],STAMP_BY_ID={},COLOR_BY_ID={},stampImgCache={};
 /* ---- 絵文字・番号系ブロック（圧倒的な数: 絵文字はUnicode全カテゴリ、番号は生成） ---- */
-var EXTRA_BLOCKS=[],EXTRA_BY_ID={},EMOJI_BLOCKS=[],NUMBER_BLOCKS=[];
+var EXTRA_BLOCKS=[],EXTRA_BY_ID={},EMOJI_BLOCKS=[],NUMBER_BLOCKS=[],CAT_BLOCKS=[];
 function escSvgText(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 function emojiSvg(g){
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'+
@@ -358,7 +358,7 @@ function updateBlockHead(){
   var el=$("blockHead");if(!el)return;
   el.textContent="ブロック（基本＋現場"+BLOCKS.length+"＋白黒"+STAMP_BLOCKS.length.toLocaleString()+
     "点＋カラー"+COLOR_BLOCKS.length.toLocaleString()+"点＋絵文字"+EMOJI_BLOCKS.length.toLocaleString()+
-    "点＋番号"+NUMBER_BLOCKS.length.toLocaleString()+"点）";
+    "点＋番号"+NUMBER_BLOCKS.length.toLocaleString()+"点＋丸猫"+CAT_BLOCKS.length.toLocaleString()+"種）";
 }
 function loadEmojiBlocks(){
   var el=document.getElementById("emojiBlockData");
@@ -384,6 +384,34 @@ function loadEmojiBlocks(){
     return EMOJI_BLOCKS.length;
   }).catch(function(err){
     var bi=$("blockInfo");if(bi)bi.textContent="絵文字ブロック読込失敗："+err.message;
+    return 0;
+  });
+}
+/* 丸猫スタンプ50点（オリジナルSVG）: 白黒＋カラーで100種を常時表示 */
+function loadCatBlocks(){
+  var el=document.getElementById("catBlockData");
+  if(!el||!window.DecompressionStream)return Promise.resolve(0);
+  var bin=atob(el.textContent.replace(/\s/g,"")),bytes=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  var stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Response(stream).text().then(function(txt){
+    JSON.parse(txt).forEach(function(d){
+      if(EXTRA_BY_ID["cat:"+d.id])return;
+      var bw={id:"cat:"+d.id,catName:"丸猫スタンプ",name:d.name,
+        keywords:d.keywords+" 白黒",w:100,h:100,svg:d.svg,catStamp:true};
+      CAT_BLOCKS.push(bw);addExtraBlock(bw);
+      var colorSvg=d.svg.replace(/fill="#ffffff"/gi,'fill="#ffdfae"')
+        .replace(/stroke="#111111"/gi,'stroke="#8a5a2b"')
+        .replace(/fill="#111111"/gi,'fill="#8a5a2b"')
+        .replace(/#111111/gi,"#8a5a2b");
+      var col={id:"catc:"+d.id,catName:"丸猫スタンプ（カラー）",name:d.name+"（カラー）",
+        keywords:d.keywords+" カラー color",w:100,h:100,svg:colorSvg,catStamp:true,color:true};
+      CAT_BLOCKS.push(col);addExtraBlock(col);
+    });
+    refreshBlockCats();updateBlockHead();buildBlocks();runSelfTests();draw();
+    return CAT_BLOCKS.length;
+  }).catch(function(err){
+    var bi=$("blockInfo");if(bi)bi.textContent="丸猫ブロック読込失敗："+err.message;
     return 0;
   });
 }
