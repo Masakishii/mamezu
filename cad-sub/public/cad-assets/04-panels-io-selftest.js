@@ -1,14 +1,16 @@
 /* ⑤パネル・入出力・自己テスト（初期化含む） */
 "use strict";
 /* ---------- ⑤ パネル・入出力・自己テスト ---------- */
+var TOOL_ICONS={select:"↖",pan:"✋",line:"╱",poly:"⌒",rect:"▭",circle:"○",arc:"◠",text:"T",leader:"↗",cloud:"☁",hatchTool:"▦",blockTool:"⬢",dimTool:"↔",extend:"⇥",breakTool:"✂",stretch:"⇔",trimNote:"✄"};
+var EDIT_ICONS={move:"✥",copy:"⧉",rotate:"⟳",mirror:"⇋",offset:"◎",delete:"🗑"};
 function buildTools(){
   var nav=$("tools");nav.innerHTML="";
   TOOLS.forEach(function(group){
     var h=document.createElement("h3");h.textContent=group[0];nav.appendChild(h);
     group[1].forEach(function(t){
       var b=document.createElement("button");
-      b.dataset.tool=t[0];
-      b.innerHTML="<span>"+t[1]+"</span><kbd>"+t[2]+"</kbd>";
+      b.dataset.tool=t[0];b.title=t[1]+" ("+t[2]+")";b.setAttribute("aria-label",t[1]);
+      b.innerHTML='<span class="tic" aria-hidden="true">'+(TOOL_ICONS[t[0]]||"・")+'</span><span class="tlb">'+t[1]+'</span><kbd>'+t[2]+"</kbd>";
       b.addEventListener("click",function(){editMode=null;setTool(t[0]);});
       nav.appendChild(b);
     });
@@ -97,6 +99,8 @@ function buildStyleControls(){
   });
   $("btnStampText").addEventListener("click",function(){toast("下の定型文から選んでください");});
   document.querySelectorAll("[data-edit]").forEach(function(b){
+    if(!b.dataset.iconified){b.dataset.iconified="1";
+      b.innerHTML='<span class="tic" aria-hidden="true">'+(EDIT_ICONS[b.dataset.edit]||"・")+'</span><span>'+b.textContent+"</span>";}
     b.addEventListener("click",function(){startEdit(b.dataset.edit);$("panel").classList.remove("open");});
   });
   $("btnArray").addEventListener("click",function(){
