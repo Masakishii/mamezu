@@ -4,13 +4,13 @@
 var $=function(id){return document.getElementById(id);};
 var uidC=1;function uid(){return "e"+(uidC++)+"_"+Date.now().toString(36);}
 var DEFAULT_LAYERS=[
- {name:"背景図面",color:"#64748b",visible:true,locked:false},
- {name:"既存",color:"#94a3b8",visible:true,locked:false},
- {name:"解体",color:"#f87171",visible:true,locked:false},
- {name:"新設",color:"#38bdf8",visible:true,locked:false},
- {name:"寸法・文字",color:"#facc15",visible:true,locked:false},
- {name:"中心線",color:"#f472b6",visible:true,locked:false},
- {name:"下書き",color:"#a78bfa",visible:true,locked:false}
+ {name:"背景図面",color:"#64748b",lt:"solid",lw:0.25,visible:true,locked:false},
+ {name:"既存",color:"#94a3b8",lt:"solid",lw:0.5,visible:true,locked:false},
+ {name:"解体",color:"#f87171",lt:"solid",lw:0.9,visible:true,locked:false},
+ {name:"新設",color:"#38bdf8",lt:"solid",lw:0.9,visible:true,locked:false},
+ {name:"寸法・文字",color:"#facc15",lt:"solid",lw:0.5,visible:true,locked:false},
+ {name:"中心線",color:"#f472b6",lt:"center",lw:0.25,visible:true,locked:false},
+ {name:"下書き",color:"#a78bfa",lt:"dashed",lw:0.25,visible:true,locked:false}
 ];
 function emptyDoc(){return{version:1,unit:"mm",name:"無題図面",layers:Engine.clone(DEFAULT_LAYERS),currentLayer:"新設",
   entities:[],customBlocks:[],underlay:null};}
@@ -20,7 +20,7 @@ var tool="select", selection=[], draft=null, dragState=null, hoverSnap=null, hov
 var snapEnabled={endpoint:true,center:true,intersection:true,midpoint:true,quadrant:true,perpendicular:true,tangent:true,nearest:false,grid:false};
 var SNAP_LABELS={endpoint:"端点",center:"中心",intersection:"交点",midpoint:"中点",quadrant:"四半円",perpendicular:"垂線",tangent:"接線",nearest:"近接",grid:"グリッド"};
 var undoStack=[],redoStack=[], underlayImg=null;
-var defaults={color:null,lt:"solid",lw:0.5,hatch:"diag45",hatchGap:300,arrow:"filled",arrowSize:320,
+var defaults={color:null,lt:null,lw:null,hatch:"diag45",hatchGap:300,arrow:"filled",arrowSize:320,
   dimType:"horiz",dimStyle:"std",blockId:"cone",blockScale:1,blockScaleX:1,blockScaleY:1,blockKeepAspect:true,blockRot:0,textSize:300};
 var TOOLS=[
  ["作図",[["select","選択","V"],["pan","画面移動","H"],["line","直線","L"],["poly","連続線","PL"],["rect","矩形","REC"],
@@ -56,6 +56,9 @@ function printColor(c){
   return (0.299*r+0.587*g+0.114*b>170)?"#111111":c;
 }
 function entColor(e){return printColor(e.color||layerOf(e.layer).color);}
+/* レイヤー別スタイル: 図形の個別指定が無ければレイヤー既定を継承 */
+function effLt(e){return e.lt||layerOf(e.layer).lt||"solid";}
+function effLw(e){return e.lw||layerOf(e.layer).lw||0.5;}
 function visibleEntities(){
   return doc.entities.map(function(e){
     var l=layerOf(e.layer);
@@ -253,8 +256,8 @@ function drawFrame(){
 function setStroke(e,selected){
   ctx.strokeStyle=selected?"#38bdf8":entColor(e);
   ctx.fillStyle=selected?"#38bdf8":entColor(e);
-  ctx.lineWidth=Math.max(1,(e.lw||0.5)*2.2*(selected?1.5:1));
-  var pat=ltDef(e.lt||"solid")[2];
+  ctx.lineWidth=Math.max(1,effLw(e)*2.2*(selected?1.5:1));
+  var pat=ltDef(effLt(e))[2];
   if(pat&&pat.length)ctx.setLineDash(pat.map(function(v){return v*view.scale;}));
   else ctx.setLineDash([]);
 }
@@ -265,7 +268,7 @@ function pathPts(pts,closed){
 }
 function drawSpecialLine(e,selected){
   /* 雲・ジグザグ・波・フェンス・二重線の線種表現 */
-  var lt=e.lt,pts=e.pts,closed=e.closed||e.type==="rect";
+  var lt=effLt(e),pts=e.pts,closed=e.closed||e.type==="rect";
   var segs=Engine.entitySegments(e);
   setStroke(e,selected);
   segs.forEach(function(s){
@@ -340,7 +343,7 @@ function drawEntity(e,selected){
   if(e.type==="cloud"){
     var ce=Object.assign({},e,{lt:"cloud"});drawSpecialLine(ce,selected);ctx.restore();return;
   }
-  if(["cloud","zigzag","wave","fence","double"].indexOf(e.lt)>=0){drawSpecialLine(e,selected);ctx.restore();return;}
+  if(["cloud","zigzag","wave","fence","double"].indexOf(effLt(e))>=0){drawSpecialLine(e,selected);ctx.restore();return;}
   setStroke(e,selected);
   pathPts(e.pts,e.closed||e.type==="rect");ctx.stroke();ctx.setLineDash([]);
   ctx.restore();

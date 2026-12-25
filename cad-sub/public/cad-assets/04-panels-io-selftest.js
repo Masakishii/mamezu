@@ -95,14 +95,14 @@ function buildQuickPalette(){
   box.appendChild(lb);
 }
 function buildStyleControls(){
-  fillSelect($("styleLt"),LINETYPES.map(function(l){return[l[0],l[1]];}),defaults.lt);
-  fillSelect($("propLt"),LINETYPES.map(function(l){return[l[0],l[1]];}),defaults.lt);
+  fillSelect($("styleLt"),[["","レイヤー既定（継承）"]].concat(LINETYPES.map(function(l){return[l[0],l[1]];})),defaults.lt||"");
+  fillSelect($("propLt"),[["","線種：レイヤー既定"]].concat(LINETYPES.map(function(l){return[l[0],l[1]];})),defaults.lt||"");
   fillSelect($("styleHatch"),HATCHES,defaults.hatch);
   fillSelect($("styleArrow"),ARROWS,defaults.arrow);
   fillSelect($("dimType"),DIM_TYPES,defaults.dimType);
   fillSelect($("dimStyle"),DIM_STYLES,defaults.dimStyle);
-  $("styleLt").addEventListener("change",function(){defaults.lt=this.value;$("propLt").value=this.value;applyToSelection({lt:this.value});});
-  $("propLt").addEventListener("change",function(){defaults.lt=this.value;$("styleLt").value=this.value;applyToSelection({lt:this.value});});
+  $("styleLt").addEventListener("change",function(){defaults.lt=this.value||null;$("propLt").value=this.value;applyToSelection({lt:this.value||null});});
+  $("propLt").addEventListener("change",function(){defaults.lt=this.value||null;$("styleLt").value=this.value;applyToSelection({lt:this.value||null});});
   $("styleHatch").addEventListener("change",function(){defaults.hatch=this.value;});
   $("styleArrow").addEventListener("change",function(){defaults.arrow=this.value;});
   $("dimType").addEventListener("change",function(){defaults.dimType=this.value;});
@@ -110,7 +110,7 @@ function buildStyleControls(){
   $("hatchGap").addEventListener("change",function(){defaults.hatchGap=+$("hatchGap").value||300;});
   $("arrowSize").addEventListener("change",function(){defaults.arrowSize=+$("arrowSize").value||320;});
   $("textSize").addEventListener("change",function(){defaults.textSize=+$("textSize").value||300;});
-  $("propLw").addEventListener("change",function(){defaults.lw=+$("propLw").value;applyToSelection({lw:defaults.lw});});
+  $("propLw").addEventListener("change",function(){defaults.lw=this.value?+this.value:null;applyToSelection({lw:defaults.lw});});
   $("propColor").addEventListener("change",function(){defaults.color=$("propColor").value;applyToSelection({color:defaults.color});buildQuickPalette();});
   $("propLayer").addEventListener("change",function(){
     if(selection.length)applyToSelection({layer:$("propLayer").value});
@@ -208,6 +208,35 @@ function refreshLayers(){
     row.addEventListener("click",function(){doc.currentLayer=l.name;refreshLayers();refreshProp();
       toast("現在レイヤー："+l.name);});
     list.appendChild(row);
+    /* レイヤー別スタイル: 色・線種・太さ（図形は継承／個別上書き） */
+    var srow=document.createElement("div");srow.className="layerstyle";
+    var col=document.createElement("input");col.type="color";
+    col.value=/^#[0-9a-fA-F]{6}$/.test(l.color||"")?l.color:"#94a3b8";
+    col.title=l.name+" の色";col.setAttribute("aria-label",l.name+" の色");
+    col.addEventListener("click",function(ev){ev.stopPropagation();});
+    col.addEventListener("change",function(ev){ev.stopPropagation();pushUndo();
+      l.color=col.value;refreshLayers();draw();scheduleAutosave();
+      toast("レイヤー「"+l.name+"」の色を変更");});
+    var ltsel=document.createElement("select");ltsel.title=l.name+" の線種";
+    ltsel.setAttribute("aria-label",l.name+" の線種");
+    LINETYPES.forEach(function(t){var o=document.createElement("option");
+      o.value=t[0];o.textContent=t[1];ltsel.appendChild(o);});
+    ltsel.value=l.lt||"solid";
+    ltsel.addEventListener("click",function(ev){ev.stopPropagation();});
+    ltsel.addEventListener("change",function(ev){ev.stopPropagation();pushUndo();
+      l.lt=ltsel.value;draw();scheduleAutosave();
+      toast("レイヤー「"+l.name+"」の線種："+ltDef(l.lt)[1]);});
+    var lwsel=document.createElement("select");lwsel.title=l.name+" の太さ";
+    lwsel.setAttribute("aria-label",l.name+" の太さ");
+    [0.25,0.5,0.9,1.6,2.8].forEach(function(w){var o=document.createElement("option");
+      o.value=String(w);o.textContent="太さ "+w;lwsel.appendChild(o);});
+    lwsel.value=String(l.lw||0.5);
+    lwsel.addEventListener("click",function(ev){ev.stopPropagation();});
+    lwsel.addEventListener("change",function(ev){ev.stopPropagation();pushUndo();
+      l.lw=+lwsel.value;draw();scheduleAutosave();
+      toast("レイヤー「"+l.name+"」の太さ："+l.lw);});
+    srow.appendChild(col);srow.appendChild(ltsel);srow.appendChild(lwsel);
+    list.appendChild(srow);
   });
   fillSelect($("propLayer"),doc.layers.map(function(l){return[l.name,l.name];}),
     selection.length&&byId(selection[0])?byId(selection[0]).layer:doc.currentLayer);
@@ -218,7 +247,7 @@ $("btnAddLayer").addEventListener("click",function(){
   if(layerOf(name).name===name&&doc.layers.some(function(l){return l.name===name;})){toast("同名レイヤーがあります");return;}
   pushUndo();
   var colors=["#22d3ee","#a3e635","#fb923c","#e879f9","#facc15"];
-  doc.layers.push({name:name,color:colors[doc.layers.length%colors.length],visible:true,locked:false});
+  doc.layers.push({name:name,color:colors[doc.layers.length%colors.length],lt:"solid",lw:0.5,visible:true,locked:false});
   doc.currentLayer=name;$("newLayerName").value="";
   refreshLayers();toast("レイヤー「"+name+"」を追加");
 });
@@ -246,9 +275,11 @@ function refreshProp(){
   }else if(selection.length===1){
     var e=byId(selection[0]);
     info.textContent=e.type+" / レイヤー "+e.layer+"\n"+entityMeasure(e)+
-      "\n線種 "+ltDef(e.lt||"solid")[1]+" / 線幅 "+(e.lw||0.5)+
+      "\n線種 "+ltDef(effLt(e))[1]+(e.lt?"（個別）":"（レイヤー継承）")+
+      " / 線幅 "+effLw(e)+(e.lw?"（個別）":"（レイヤー継承）")+
+      (e.color?" / 色 個別":" / 色 レイヤー継承")+
       (e.type==="dim"?"\n連想："+(e.refs&&e.refs.some(Boolean)?"あり（図形に追従）":"なし"):"");
-    $("propLayer").value=e.layer;$("propLt").value=e.lt||"solid";$("propLw").value=String(e.lw||0.5);
+    $("propLayer").value=e.layer;$("propLt").value=e.lt||"";$("propLw").value=e.lw?String(e.lw):"";
   }else{
     var totalLen=0,totalArea=0;
     selection.map(byId).filter(Boolean).forEach(function(e){
@@ -660,7 +691,7 @@ function buildDxf(d){
   P(0,"ENDTAB");
   P(0,"TABLE");P(2,"LAYER");P(70,d.layers.length);
   d.layers.forEach(function(l){
-    P(0,"LAYER");P(2,l.name);P(70,l.locked?4:0);P(62,dxfColor(l.color));P(6,"CONTINUOUS");
+    P(0,"LAYER");P(2,l.name);P(70,l.locked?4:0);P(62,dxfColor(l.color));P(6,(l.lt||"solid").toUpperCase());P(370,Math.round((l.lw||0.5)*100));
   });
   P(0,"ENDTAB");P(0,"ENDSEC");
   if(d.customBlocks&&d.customBlocks.length){
@@ -769,7 +800,7 @@ function parseDxf(txt){
       e={type:"text",pts:[{x:cur.x||0,y:cur.y||0}],text:cur.text,size:cur.h||300};
     else if(cur.type==="POINT")
       e={type:"block",pts:[{x:cur.x||0,y:cur.y||0}],blockId:"gridmark",scale:0.6,rot:0};
-    if(e){e.id=uid();e.layer=cur.layer||"背景図面";e.lt="solid";e.lw=0.5;ents.push(e);}
+    if(e){e.id=uid();e.layer=cur.layer||"背景図面";ents.push(e);}
     cur=null;
   }
   var inEntities=false;
@@ -824,9 +855,9 @@ function buildSvg(d){
   function style(e){
     var l=d.layers.filter(function(x){return x.name===e.layer;})[0];
     var col=e.color||(l?l.color:"#111111");
-    var pat=(ltDef(e.lt||"solid")[2]||[]).join(" ");
+    var pat=(ltDef(effLt(e))[2]||[]).join(" ");
     return ' data-layer="'+svgEsc(e.layer||"")+'" stroke="'+col+'" fill="none" stroke-width="'+
-      Math.max(8,(e.lw||0.5)*60)+'"'+(pat?' stroke-dasharray="'+pat+'"':"");
+      Math.max(8,effLw(e)*60)+'"'+(pat?' stroke-dasharray="'+pat+'"':"");
   }
   function ptsAttr(pts){return pts.map(function(q){return q.x.toFixed(1)+","+q.y.toFixed(1);}).join(" ");}
   function textEl(x,y,txt,size,col,layer){
@@ -899,7 +930,6 @@ function parseSvg(txt){
   function num(el,name,def){var v=parseFloat(el.getAttribute(name));return isNaN(v)?(def||0):v;}
   function add(e,el){
     e.id=uid();e.layer=el.getAttribute("data-layer")||doc.currentLayer;
-    e.lt="solid";e.lw=0.5;
     var col=el.getAttribute("stroke")||el.getAttribute("fill");
     if(col&&/^#[0-9a-f]{6}$/i.test(col))e.color=col;
     ents.push(e);
@@ -1057,7 +1087,7 @@ function parseEntityCsv(txt){
     if(v(iR)&&e.type==="circle")e.r=n(iR);
     if(v(iText)&&e.type!=="circle")e.text=v(iText);
     if(v(iSize))e.size=n(iSize);
-    e.id=uid();e.layer=v(iLayer)||doc.currentLayer;e.lt="solid";e.lw=0.5;
+    e.id=uid();e.layer=v(iLayer)||doc.currentLayer;
     if(/^#[0-9a-f]{6}$/i.test(v(iColor)))e.color=v(iColor);
     ents.push(e);
   });
@@ -1286,6 +1316,20 @@ function runSelfTests(){
       svg.indexOf("解体範囲")>=0&&ents.length>=10&&
       simple.length===1&&simple[0].text==="点A"&&line.length===1&&line[0].type==="line";
   });
+
+  check("レイヤー別スタイル：継承と個別上書き",function(){
+    var keep=doc;doc=emptyDoc();
+    var lay=doc.layers.filter(function(l){return l.name==="中心線";})[0];
+    var inherit={type:"line",layer:"中心線",pts:[{x:0,y:0},{x:1000,y:0}]};
+    var override={type:"line",layer:"中心線",lt:"dashed",lw:2.8,color:"#f87171",
+      pts:[{x:0,y:0},{x:1000,y:0}]};
+    var ok1=effLt(inherit)==="center"&&effLw(inherit)===0.25;
+    lay.lt="phantom";lay.lw=1.6;
+    var ok2=effLt(inherit)==="phantom"&&effLw(inherit)===1.6&&
+      effLt(override)==="dashed"&&effLw(override)===2.8;
+    doc=keep;
+    return ok1&&ok2;
+  });
   var list=$("testList");list.innerHTML="";
   var pass=0;
   results.forEach(function(r){
@@ -1306,7 +1350,9 @@ function sanitizeDoc(d){
   /* 読込JSON・自動保存の検証: 色は16進のみ、下絵はdata:imageのみ許可 */
   var hex=/^#[0-9a-fA-F]{6}$/;
   (d.layers||[]).forEach(function(l){if(!hex.test(l.color||""))l.color="#94a3b8";
-    l.name=String(l.name||"レイヤー");l.visible=l.visible!==false;l.locked=!!l.locked;});
+    l.name=String(l.name||"レイヤー");l.visible=l.visible!==false;l.locked=!!l.locked;
+    if(!LINETYPES.some(function(t){return t[0]===l.lt;}))l.lt="solid";
+    l.lw=[0.25,0.5,0.9,1.6,2.8].indexOf(+l.lw)>=0?+l.lw:0.5;});
   (d.entities||[]).forEach(function(e){if(e.color&&!hex.test(e.color))delete e.color;
     if(e.type==="block"){var sc=blockScaleXY(e);setBlockScale(e,sc.x,sc.y);}});
   if(d.underlay&&!/^data:image\//.test(d.underlay.dataUrl||""))d.underlay=null;

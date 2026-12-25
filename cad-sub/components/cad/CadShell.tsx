@@ -79,7 +79,8 @@ export default function CadShell() {
               </div>
               <div className="row">
                 <select id="propLt" aria-label="線種変更"></select>
-                <select id="propLw" defaultValue="0.5" aria-label="線幅">
+                <select id="propLw" defaultValue="" aria-label="線幅">
+                  <option value="">線幅：レイヤー既定</option>
                   <option value="0.25">線幅 0.25</option><option value="0.5">線幅 0.5</option>
                   <option value="0.9">線幅 0.9</option><option value="1.6">線幅 1.6</option><option value="2.8">線幅 2.8</option>
                 </select>
@@ -147,7 +148,7 @@ export default function CadShell() {
                 <input type="text" id="newLayerName" placeholder="新しいレイヤー名" />
                 <button id="btnAddLayer" className="fix">追加</button>
               </div>
-              <p className="note">行をタップで<b>現在レイヤー</b>に切替。👁表示／🔒ロック。ロック中レイヤーは選択・編集できません。</p>
+              <p className="note">行をタップで<b>現在レイヤー</b>に切替。👁表示／🔒ロック。各レイヤーの下で<b>色・線種・太さ</b>を設定でき、図形はレイヤー既定を継承します（図形ごとに個別上書きも可）。ロック中レイヤーは選択・編集できません。</p>
               <h3>下絵（PDF / 画像）</h3>
               <div className="kv" id="underInfo">下絵なし。上部の「PDF/画像下絵」から読み込み（PDFは1ページ目）。</div>
               <div className="grid2">

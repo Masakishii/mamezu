@@ -63,7 +63,9 @@ function pickPoint(screenP){
   return{point:applyOrthoAngle(w,from),snap:null};
 }
 function newEntity(type,pts,extra){
-  var e={id:uid(),type:type,layer:doc.currentLayer,pts:pts,lt:defaults.lt,lw:defaults.lw};
+  var e={id:uid(),type:type,layer:doc.currentLayer,pts:pts};
+  if(defaults.lt)e.lt=defaults.lt;   /* 未指定ならレイヤー既定を継承 */
+  if(defaults.lw)e.lw=defaults.lw;
   if(defaults.color)e.color=defaults.color;
   Object.assign(e,extra||{});
   return e;
