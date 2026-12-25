@@ -358,7 +358,7 @@ function updateBlockHead(){
   var el=$("blockHead");if(!el)return;
   el.textContent="ブロック（基本＋現場"+BLOCKS.length+"＋白黒"+STAMP_BLOCKS.length.toLocaleString()+
     "点＋カラー"+COLOR_BLOCKS.length.toLocaleString()+"点＋絵文字"+EMOJI_BLOCKS.length.toLocaleString()+
-    "点＋番号"+NUMBER_BLOCKS.length.toLocaleString()+"点＋丸猫"+CAT_BLOCKS.length.toLocaleString()+"種）";
+    "点＋番号"+NUMBER_BLOCKS.length.toLocaleString()+"点＋丸猫・面白"+CAT_BLOCKS.length.toLocaleString()+"種）";
 }
 function loadEmojiBlocks(){
   var el=document.getElementById("emojiBlockData");
@@ -387,7 +387,7 @@ function loadEmojiBlocks(){
     return 0;
   });
 }
-/* 丸猫スタンプ50点（オリジナルSVG）: 白黒＋カラーで100種を常時表示 */
+/* 丸猫50点＋面白40点（オリジナルSVG）: 白黒＋カラーで180種を常時表示 */
 function loadCatBlocks(){
   var el=document.getElementById("catBlockData");
   if(!el||!window.DecompressionStream)return Promise.resolve(0);
@@ -397,14 +397,14 @@ function loadCatBlocks(){
   return new Response(stream).text().then(function(txt){
     JSON.parse(txt).forEach(function(d){
       if(EXTRA_BY_ID["cat:"+d.id])return;
-      var bw={id:"cat:"+d.id,catName:"丸猫スタンプ",name:d.name,
+      var bw={id:"cat:"+d.id,catName:d.catName||"丸猫スタンプ",name:d.name,
         keywords:d.keywords+" 白黒",w:100,h:100,svg:d.svg,catStamp:true};
       CAT_BLOCKS.push(bw);addExtraBlock(bw);
       var colorSvg=d.svg.replace(/fill="#ffffff"/gi,'fill="#ffdfae"')
         .replace(/stroke="#111111"/gi,'stroke="#8a5a2b"')
         .replace(/fill="#111111"/gi,'fill="#8a5a2b"')
         .replace(/#111111/gi,"#8a5a2b");
-      var col={id:"catc:"+d.id,catName:"丸猫スタンプ（カラー）",name:d.name+"（カラー）",
+      var col={id:"catc:"+d.id,catName:(d.catName||"丸猫スタンプ")+"（カラー）",name:d.name+"（カラー）",
         keywords:d.keywords+" カラー color",w:100,h:100,svg:colorSvg,catStamp:true,color:true};
       CAT_BLOCKS.push(col);addExtraBlock(col);
     });

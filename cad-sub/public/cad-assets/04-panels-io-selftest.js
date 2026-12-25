@@ -416,7 +416,7 @@ function buildBlocks(){
     var b=document.createElement("button");
     if(defaults.blockId===it.id)b.className="on";
     b.title=(it.cat?it.cat+" / ":"")+it.name;
-    if(it.svg){b.innerHTML='<span class="thumb"></span><span></span>';b.children[0].innerHTML=it.svg;}
+    if(it.svg){b.innerHTML='<span class="thumb"></span><span></span>';b.children[0].innerHTML=screenSvg(it.svg);}
     else{b.innerHTML='<span class="gly"></span><span></span>';b.children[0].textContent=it.glyph;}
     b.children[1].textContent=it.name;
     b.addEventListener("click",function(){
@@ -539,12 +539,13 @@ $("btnSample").addEventListener("click",function(){
 $("btnUndo").addEventListener("click",doUndo);
 $("btnRedo").addEventListener("click",doRedo);
 $("btnPng").addEventListener("click",function(){
-  var keepSel=selection,keepSnap=hoverSnap,keepGuide=hoverGuide;
-  selection=[];hoverSnap=null;hoverGuide=null;draw();
+  /* PNGも印刷色（白地・黒線）で書き出す。画面色はキャンバス表示だけ */
+  var keepSel=selection,keepSnap=hoverSnap,keepGuide=hoverGuide,keepPrint=printMode;
+  selection=[];hoverSnap=null;hoverGuide=null;printMode=true;draw();
   cv.toBlob(function(blob){
     download((doc.name||"図面")+"_"+stamp()+".png",blob);
-    selection=keepSel;hoverSnap=keepSnap;hoverGuide=keepGuide;draw();
-    toast("PNGを書き出しました");
+    selection=keepSel;hoverSnap=keepSnap;hoverGuide=keepGuide;printMode=keepPrint;draw();
+    toast("PNGを書き出しました（白地・印刷色）");
   });
 });
 ["frameOn","frameSize","frameScale","titleSite","titleName"].forEach(function(id){
@@ -854,7 +855,7 @@ function buildSvg(d){
   out.push('<g transform="scale(1,-1)">');
   function style(e){
     var l=d.layers.filter(function(x){return x.name===e.layer;})[0];
-    var col=e.color||(l?l.color:"#111111");
+    var col=toPrintColor(e.color||(l?l.color:"#111111"));
     var pat=(ltDef(effLt(e))[2]||[]).join(" ");
     return ' data-layer="'+svgEsc(e.layer||"")+'" stroke="'+col+'" fill="none" stroke-width="'+
       Math.max(8,effLw(e)*60)+'"'+(pat?' stroke-dasharray="'+pat+'"':"");
@@ -867,7 +868,7 @@ function buildSvg(d){
   }
   ents.forEach(function(e){
     var l=d.layers.filter(function(x){return x.name===e.layer;})[0];
-    var col=e.color||(l?l.color:"#111111");
+    var col=toPrintColor(e.color||(l?l.color:"#111111"));
     if(e.type==="line"||e.type==="leader"){
       out.push('<polyline points="'+ptsAttr(e.pts)+'"'+style(e)+'/>');
       if(e.type==="leader"&&e.text)out.push(textEl(e.pts[2].x,e.pts[2].y,e.text,e.size,col,e.layer));
@@ -1100,7 +1101,7 @@ function importCsvFile(f){
 function exportImage(kind){
   var keepSel=selection,keepSnap=hoverSnap,keepGuide=hoverGuide,keepPrint=printMode;
   selection=[];hoverSnap=null;hoverGuide=null;
-  if(kind==="jpg")printMode=true;
+  printMode=true; /* JPG/PNGとも印刷色（白地） */
   draw();
   cv.toBlob(function(blob){
     download((doc.name||"図面")+"_"+stamp()+"."+(kind==="jpg"?"jpg":"png"),blob);
@@ -1233,10 +1234,16 @@ function runSelfTests(){
       return it.svg.indexOf("#111111")<0&&/#[0-9a-f]{6}/i.test(it.svg);})&&
       !!stampDef("cstamp:"+STAMP_BLOCKS[0].id);
   });
-  check("丸猫スタンプ50点×白黒・カラー100種",function(){
-    return CAT_BLOCKS.length===100&&
+  check("丸猫50点＋面白40点×白黒・カラー180種",function(){
+    return CAT_BLOCKS.length===180&&!!stampDef("cat:fun_yoshi")&&
       !!stampDef("cat:blobcat_helmet")&&!!stampDef("catc:blobcat_helmet")&&
       stampDef("catc:blobcat_helmet").svg.indexOf("#111111")<0;
+  });
+  check("画面色と印刷色の分離（黒線が暗画面で見える）",function(){
+    return colorLum(toScreenColor("#111111"))>170&&toPrintColor("#facc15")==="#111111"&&
+      toPrintColor("#111111")==="#111111"&&
+      screenSvg('<path stroke="#111111" fill="#ffffff"/>').indexOf("#111111")<0&&
+      screenSvg('<path stroke="#dc2626"/>').indexOf("#dc2626")>=0;
   });
   check("PDF：A3横ページ寸法（420×297mm→pt）",function(){
     var pg=pdfPagePt("A3");

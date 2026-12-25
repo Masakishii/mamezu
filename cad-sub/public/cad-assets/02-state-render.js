@@ -49,12 +49,33 @@ var TOOL_HINTS={
 };
 function layerOf(name){return doc.layers.filter(function(l){return l.name===name;})[0]||doc.layers[0];}
 var printMode=false;
-function printColor(c){
-  if(!printMode)return c;
-  var m=/^#([0-9a-f]{6})$/i.exec(c||"");if(!m)return "#111111";
-  var n=parseInt(m[1],16),r=n>>16&255,g=n>>8&255,b=n&255;
-  return (0.299*r+0.587*g+0.114*b>170)?"#111111":c;
+/* 画面表示色と印刷色の分離:
+   画面（暗背景 #10151d）では黒・暗色を明色へ寄せて見えるようにし、
+   印刷（PDF/JPG/PNG・白地）では明色を黒へ寄せる。図形データの色自体は変えない。 */
+function colorLum(c){
+  var m=/^#([0-9a-f]{6})$/i.exec(c||"");if(!m)return null;
+  var n=parseInt(m[1],16);
+  return 0.299*(n>>16&255)+0.587*(n>>8&255)+0.114*(n&255);
 }
+function toScreenColor(c){
+  var lum=colorLum(c);if(lum===null||lum>=110)return c;
+  var n=parseInt(c.slice(1),16);
+  function mix(v){return Math.round(v+(255-v)*0.8);}
+  return "#"+[mix(n>>16&255),mix(n>>8&255),mix(n&255)]
+    .map(function(v){return v.toString(16).padStart(2,"0");}).join("");
+}
+function toPrintColor(c){
+  var lum=colorLum(c);if(lum===null)return "#111111";
+  return lum>170?"#111111":c;
+}
+function printColor(c){return printMode?toPrintColor(c):toScreenColor(c);}
+/* 白黒スタンプSVGの画面表示: 黒線→明色、白塗り→暗色地（印刷時は元のまま黒・白） */
+function screenSvg(svg){
+  if(!/#111111|#000000/i.test(svg))return svg;
+  return svg.replace(/fill="#ffffff"/gi,'fill="#232f42"')
+    .replace(/#111111/gi,"#e8edf5").replace(/#000000/gi,"#e8edf5");
+}
+function displaySvg(svg){return printMode?svg:screenSvg(svg);}
 function entColor(e){return printColor(e.color||layerOf(e.layer).color);}
 /* レイヤー別スタイル: 図形の個別指定が無ければレイヤー既定を継承 */
 function effLt(e){return e.lt||layerOf(e.layer).lt||"solid";}
@@ -437,11 +458,12 @@ function drawBlock(e,selected){
   ctx.save();ctx.translate(s.x,s.y);ctx.rotate(-rot);
   if(stamp){
     var W=sz.w*view.scale,H=sz.h*view.scale;
-    var img=stampImgCache[stamp.id];
+    var cacheKey=stamp.id+(printMode?"|print":"|screen");
+    var img=stampImgCache[cacheKey];
     if(!img){
-      img=new Image();stampImgCache[stamp.id]=img;
+      img=new Image();stampImgCache[cacheKey]=img;
       img.onload=function(){draw();};
-      img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(stamp.svg);
+      img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(displaySvg(stamp.svg));
     }
     if(img.complete&&img.naturalWidth){
       ctx.drawImage(img,-W/2,-H/2,W,H); /* 絵柄だけ表示（後ろの四角なし）・縦横個別拡縮 */
