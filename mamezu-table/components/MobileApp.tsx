@@ -78,7 +78,7 @@ import {
 import { fromPcSheets, toPcSheets, toPcSheetsWithReport, type ConvertReport } from "@/lib/pcCompat";
 import { exportPdf } from "@/lib/pdf";
 import { buildPreset, type PresetDef } from "@/lib/presets";
-import { borderDash, evaluateTableCell, isMergeCovered, mergeAt, ratioSpans } from "@/lib/table";
+import { borderDash, evaluateTableCell, isMergeCovered, mergeAt, ratioSpans, tableBorderSegments } from "@/lib/table";
 import { loadDocs, loadFavs, loadRecents, saveDocs, saveFavs, saveRecents } from "@/lib/storage";
 import {
   buildAutoTestDoc,
@@ -2297,9 +2297,6 @@ export default function MobileApp() {
         const rowSpans = ratioSpans(el.h, rows, el.rowHeights);
         const fs = el.fontSize || 14;
         const isSelTable = singleRef?.kind === "element" && singleRef.id === el.id;
-        const bd = el.tableBorders || {};
-        const innerV = bd.innerV || bd.inner;
-        const innerH = bd.innerH || bd.inner;
         const lineEl = (key: string, x1: number, y1: number, x2: number, y2: number, b?: { width: number; style: string; color?: string }, defW = 1.4) => {
           const wdt = b ? b.width : defW;
           if (!wdt) return null;
@@ -2365,34 +2362,14 @@ export default function MobileApp() {
                 );
               })
             )}
-            {colSpans.slice(1).map((sp, i) => {
-              const c = i + 1;
-              const segs = [];
-              for (let r = 0; r < rows; r++) {
-                const mL = mergeAt(el.merges, r, c - 1), mR = mergeAt(el.merges, r, c);
-                if (mL && mL === mR) continue;
-                segs.push(lineEl(`c${c}-${r}`, el.x + sp.start, el.y + rowSpans[r].start, el.x + sp.start, el.y + rowSpans[r].start + rowSpans[r].size, innerV));
+            {tableBorderSegments(el).map((sg) => {
+              if (sg.orient === "v") {
+                const x = el.x + (sg.boundary === 0 ? 0 : sg.boundary === cols ? el.w : colSpans[sg.boundary].start);
+                return lineEl(`v${sg.boundary}-${sg.index}`, x, el.y + rowSpans[sg.index].start, x, el.y + rowSpans[sg.index].start + rowSpans[sg.index].size, sg.style);
               }
-              return segs;
+              const y = el.y + (sg.boundary === 0 ? 0 : sg.boundary === rows ? el.h : rowSpans[sg.boundary].start);
+              return lineEl(`h${sg.boundary}-${sg.index}`, el.x + colSpans[sg.index].start, y, el.x + colSpans[sg.index].start + colSpans[sg.index].size, y, sg.style);
             })}
-            {rowSpans.slice(1).map((sp, i) => {
-              const r = i + 1;
-              const b = r === 1 && bd.headerBottom ? bd.headerBottom : innerH;
-              const segs = [];
-              for (let c = 0; c < cols; c++) {
-                const mU = mergeAt(el.merges, r - 1, c), mD = mergeAt(el.merges, r, c);
-                if (mU && mU === mD) continue;
-                segs.push(lineEl(`r${r}-${c}`, el.x + colSpans[c].start, el.y + sp.start, el.x + colSpans[c].start + colSpans[c].size, el.y + sp.start, b));
-              }
-              return segs;
-            })}
-            {bd.outer && bd.outer.width === 0 ? null : (
-              <rect x={el.x} y={el.y} width={el.w} height={el.h} fill="none"
-                stroke={bd.outer?.color || el.tableBorderColor || el.color}
-                strokeWidth={bd.outer ? bd.outer.width : el.strokeWidth}
-                strokeDasharray={bd.outer ? borderDash(bd.outer.style, bd.outer.width) : dashArray(el)}
-                style={{ pointerEvents: "none" }} />
-            )}
           </>
         );
         break;

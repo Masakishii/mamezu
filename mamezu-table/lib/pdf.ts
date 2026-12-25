@@ -45,7 +45,7 @@ import {
   weekday,
   WEEKDAY_LABELS,
 } from "./schedule";
-import { evaluateTableCell, isMergeCovered, mergeAt, ratioSpans } from "./table";
+import { evaluateTableCell, isMergeCovered, mergeAt, ratioSpans, tableBorderSegments } from "./table";
 import { stampInner } from "./stamps";
 
 export interface PdfExportOptions {
@@ -871,7 +871,6 @@ function drawElement(ctx: DrawCtx, el: DrawEl): void {
       const rowSpans = ratioSpans(h, rows, el.rowHeights);
       const border = hexRgb(el.tableBorderColor || el.color);
       const fs = el.fontSize ?? 14;
-      const bd = el.tableBorders || {};
       const dashOf = (style?: string, wd = 1.4) => style === "dashed" ? [wd * 3.4, wd * 2.2] : style === "dotted" ? [0.1, wd * 2.4] : undefined;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
@@ -916,25 +915,28 @@ function drawElement(ctx: DrawCtx, el: DrawEl): void {
           }
         }
       }
-      const segPdf = (x1: number, y1: number, x2: number, y2: number, b?: { width: number; style: string; color?: string }) => {
-        const wd = b ? b.width : 1.4;
+      const segPdf = (x1: number, y1: number, x2: number, y2: number, b: { width: number; style: string; color?: string }) => {
+        const wd = b.width;
         if (!wd) return;
-        drawLineSeg(ctx, rotPt(el, { x: x1, y: y1 }), rotPt(el, { x: x2, y: y2 }), { stroke: hexRgb(b?.color || el.tableBorderColor || el.color), strokeWidth: wd, strokeOpacity: alpha, dash: dashOf(b?.style, wd) });
+        const col = hexRgb(b.color || el.tableBorderColor || el.color);
+        if (b.style === "double") {
+          const dx = x1 === x2 ? 1.6 : 0, dy = y1 === y2 ? 1.6 : 0;
+          const dw = Math.max(0.75, wd / 2);
+          drawLineSeg(ctx, rotPt(el, { x: x1 - dx, y: y1 - dy }), rotPt(el, { x: x2 - dx, y: y2 - dy }), { stroke: col, strokeWidth: dw, strokeOpacity: alpha });
+          drawLineSeg(ctx, rotPt(el, { x: x1 + dx, y: y1 + dy }), rotPt(el, { x: x2 + dx, y: y2 + dy }), { stroke: col, strokeWidth: dw, strokeOpacity: alpha });
+          return;
+        }
+        drawLineSeg(ctx, rotPt(el, { x: x1, y: y1 }), rotPt(el, { x: x2, y: y2 }), { stroke: col, strokeWidth: wd, strokeOpacity: alpha, dash: dashOf(b.style, wd) });
       };
-      const innerV = bd.innerV || bd.inner, innerH = bd.innerH || bd.inner;
-      for (let c = 1; c < cols; c++) for (let r = 0; r < rows; r++) {
-        const mL = mergeAt(el.merges, r, c - 1), mR = mergeAt(el.merges, r, c);
-        if (mL && mL === mR) continue;
-        segPdf(x + colSpans[c].start, y + rowSpans[r].start, x + colSpans[c].start, y + rowSpans[r].start + rowSpans[r].size, innerV);
-      }
-      for (let r = 1; r < rows; r++) for (let c = 0; c < cols; c++) {
-        const mU = mergeAt(el.merges, r - 1, c), mD = mergeAt(el.merges, r, c);
-        if (mU && mU === mD) continue;
-        segPdf(x + colSpans[c].start, y + rowSpans[r].start, x + colSpans[c].start + colSpans[c].size, y + rowSpans[r].start, r === 1 && bd.headerBottom ? bd.headerBottom : innerH);
-      }
-      if (!(bd.outer && bd.outer.width === 0)) {
-        const ow = bd.outer ? bd.outer.width : 2;
-        drawSegs(ctx, transformSegs(rectSegs(x, y, w, h), m), { stroke: hexRgb(bd.outer?.color || el.tableBorderColor || el.color), strokeWidth: ow, strokeOpacity: alpha, dash: dashOf(bd.outer?.style, ow) });
+      // 外枠未指定時の太さは従来どおり2
+      for (const sg of tableBorderSegments(el, 2)) {
+        if (sg.orient === "v") {
+          const xx = x + (sg.boundary === 0 ? 0 : sg.boundary === cols ? w : colSpans[sg.boundary].start);
+          segPdf(xx, y + rowSpans[sg.index].start, xx, y + rowSpans[sg.index].start + rowSpans[sg.index].size, sg.style);
+        } else {
+          const yy = y + (sg.boundary === 0 ? 0 : sg.boundary === rows ? h : rowSpans[sg.boundary].start);
+          segPdf(x + colSpans[sg.index].start, yy, x + colSpans[sg.index].start + colSpans[sg.index].size, yy, sg.style);
+        }
       }
       return;
     }

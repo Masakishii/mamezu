@@ -372,6 +372,7 @@ function elementToObject(el: DrawEl, report: ConvertReport): Obj | null {
       if (el.merges?.length) { o.merges = el.merges; report.notes.push(`表の結合${el.merges.length}件は本体・PC版では左上セルの値で表示され、表入り版で復元されます`); }
       if (el.cellTypes && Object.keys(el.cellTypes).length) { o.cellTypes = el.cellTypes; report.notes.push("チェック／リスト割り当ては本体・PC版では文字表示になり、表入り版で復元されます"); }
       if (el.tableBorders) { o.tableBorders = el.tableBorders; report.notes.push("罫線の太さ・線種は本体・PC版では標準表示になり、表入り版で復元されます"); }
+      if (el.cellBorders && Object.keys(el.cellBorders).length) { o.cellBorders = el.cellBorders; report.notes.push("セルごとの個別罫線は本体・PC版では標準表示になり、表入り版で復元されます"); }
       return o;
     }
     case "dimension": {
@@ -945,6 +946,7 @@ export function fromPcSheets(parsed: unknown): ImportResult | null {
       if (Array.isArray(o.merges)) el.merges = o.merges as DrawEl["merges"];
       if (o.cellTypes && typeof o.cellTypes === "object") el.cellTypes = o.cellTypes as DrawEl["cellTypes"];
       if (o.tableBorders && typeof o.tableBorders === "object") el.tableBorders = o.tableBorders as DrawEl["tableBorders"];
+      if (o.cellBorders && typeof o.cellBorders === "object") el.cellBorders = o.cellBorders as DrawEl["cellBorders"];
       // sheet.mobile が失われた場合: ☑/□/⊘ 接頭辞からチェック状態を復元
       if (!el.cellTypes) {
         const ct: NonNullable<DrawEl["cellTypes"]> = {};

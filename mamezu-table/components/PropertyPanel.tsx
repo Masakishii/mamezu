@@ -22,7 +22,7 @@ import {
 } from "@/lib/types";
 import { alignElements, dimensionText, type AlignMode } from "@/lib/geometry";
 import { addDays, isDelayed, taskDuration, taskForNode } from "@/lib/schedule";
-import { BORDER_PRESETS, evaluateTableCell, isMergeCovered, mergeAt, normalizeCells, remapTableMeta } from "@/lib/table";
+import { BORDER_PRESETS, applyCellBorders, evaluateTableCell, isMergeCovered, mergeAt, normalizeCells, remapTableMeta, type CellBorderMode } from "@/lib/table";
 import {
   EDGE_LABEL_PRESETS,
   SIDE_OPTIONS,
@@ -835,6 +835,20 @@ function TableEditor(props: {
   const setBorder = (b: Partial<TableBorderStyle>) => {
     props.patch({ tableBorders: { ...(el.tableBorders || {}), [borderTarget]: { ...curBorder, ...b } } }, true);
   };
+  // セル/範囲の辺ごとの個別罫線（cellBorders。表全体プリセットより優先）
+  const [cbMode, setCbMode] = React.useState<CellBorderMode>("outer");
+  const [cbWidth, setCbWidth] = React.useState(2.5);
+  const [cbStyleKind, setCbStyleKind] = React.useState<TableBorderStyle["style"]>("solid");
+  const [cbColor, setCbColor] = React.useState("");
+  const targetRange = {
+    r1: Math.min(...targets.map((t) => t.r)), r2: Math.max(...targets.map((t) => t.r)),
+    c1: Math.min(...targets.map((t) => t.c)), c2: Math.max(...targets.map((t) => t.c)),
+  };
+  const applyCb = (style: TableBorderStyle | null) => {
+    props.patch({ cellBorders: applyCellBorders(el, targetRange, cbMode, style) }, true);
+  };
+  const selBorders = el.cellBorders?.[`${sel.r}_${sel.c}`] || {};
+  const borderDesc = (b?: TableBorderStyle) => (b ? `${b.width === 0 ? "なし" : b.width}・${{ solid: "実線", dashed: "破線", dotted: "点線", double: "二重線" }[b.style]}${b.color ? "・" + b.color : ""}` : "未指定");
   const colLetter = (c: number) => String.fromCharCode(65 + c);
   const inRange = (r: number, c: number) => r >= r1 && r <= r2 && c >= c1 && c <= c2;
   return (
@@ -932,6 +946,30 @@ function TableEditor(props: {
         ))}
       </div>
       <ColorRow label="罫線色" value={curBorder.color || el.color} onChange={(v) => v && setBorder({ color: v })} onFocus={props.pushUndoSnapshot} />
+      <label className="field-label">セル罫線（辺ごと・適用先へ。個別指定は上のプリセットより優先）</label>
+      <div className="chip-grid">
+        {([["outer", "外枠"], ["inner", "内側"], ["all", "全辺"], ["top", "上"], ["bottom", "下"], ["left", "左"], ["right", "右"], ["innerH", "内側・横"], ["innerV", "内側・縦"]] as const).map(([id, label]) => (
+          <button key={id} className={`chip ${cbMode === id ? "on" : ""}`} onClick={() => setCbMode(id)}>{label}</button>
+        ))}
+      </div>
+      <div className="chip-grid">
+        {([0, 0.75, 1.4, 2.5, 4] as const).map((w) => (
+          <button key={w} className={`chip ${cbWidth === w ? "on" : ""}`} onClick={() => setCbWidth(w)}>{w === 0 ? "なし" : w}</button>
+        ))}
+      </div>
+      <div className="chip-grid">
+        {([["solid", "実線"], ["dashed", "破線"], ["dotted", "点線"], ["double", "二重線"]] as const).map(([id, label]) => (
+          <button key={id} className={`chip ${cbStyleKind === id ? "on" : ""}`} onClick={() => setCbStyleKind(id)}>{label}</button>
+        ))}
+      </div>
+      <ColorRow label="セル罫線色（未指定は表の罫線色）" value={cbColor} allowNone onChange={(v) => setCbColor(v || "")} onFocus={props.pushUndoSnapshot} />
+      <div className="row-btns">
+        <button className="btn" onClick={() => applyCb({ width: cbWidth, style: cbStyleKind, ...(cbColor ? { color: cbColor } : {}) })}>適用先へ罫線を適用</button>
+        <button className="btn" onClick={() => applyCb(null)}>個別罫線をクリア</button>
+      </div>
+      <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+        {colLetter(sel.c)}{sel.r + 1} の個別罫線: 上 {borderDesc(selBorders.top)} / 右 {borderDesc(selBorders.right)} / 下 {borderDesc(selBorders.bottom)} / 左 {borderDesc(selBorders.left)}（クリアでプリセット表示へ戻ります）
+      </div>
       <label className="field-label">表テーマ</label>
       <div className="chip-grid">
         {([["submit", "提出用"], ["zebra", "ゼブラ"], ["simple", "シンプル"]] as const).map(([id, label]) => (

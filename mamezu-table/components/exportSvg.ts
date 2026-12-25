@@ -14,7 +14,7 @@ import {
 } from "@/lib/geometry";
 import { isDelayed, shortDate, taskForNode, todayStr } from "@/lib/schedule";
 import { stampInner } from "@/lib/stamps";
-import { borderDash, evaluateTableCell, isMergeCovered, mergeAt, ratioSpans } from "@/lib/table";
+import { borderDash, evaluateTableCell, isMergeCovered, mergeAt, ratioSpans, tableBorderSegments } from "@/lib/table";
 import { edgePathD, routeUi } from "./editorOps";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -63,8 +63,6 @@ function elementSvg(el: DrawEl): string {
       const colSpans = ratioSpans(el.w, cols, el.colWidths);
       const rowSpans = ratioSpans(el.h, rows, el.rowHeights);
       const fs = el.fontSize || 14;
-      const bd = el.tableBorders || {};
-      const innerV = bd.innerV || bd.inner, innerH = bd.innerH || bd.inner;
       inner += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="${el.tableBgColor || el.fillColor || "#ffffff"}"/>`;
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
         if (isMergeCovered(el.merges, r, c)) continue;
@@ -96,26 +94,29 @@ function elementSvg(el: DrawEl): string {
           inner += `<text x="${tx}" y="${ty0 + i * cfs * 1.25}" font-size="${cfs}" ${st.bold || r === 0 ? `font-weight="bold"` : ""} ${st.italic ? `font-style="italic"` : ""} text-anchor="${anchor}" fill="${st.text || el.tableTextColor || "#0f172a"}">${esc(ln)}</text>`;
         });
       }
-      const seg = (x1: number, y1: number, x2: number, y2: number, b?: { width: number; style: string; color?: string }) => {
-        const wdt = b ? b.width : 1.4;
+      const seg = (x1: number, y1: number, x2: number, y2: number, b: { width: number; style: string; color?: string }) => {
+        const wdt = b.width;
         if (!wdt) return;
-        const col = b?.color || el.tableBorderColor || el.color;
-        const dash = b ? borderDash(b.style, wdt) : undefined;
-        inner += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${wdt}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
-        if (b?.style === "double") inner += `<line x1="${x1 + (x1 === x2 ? 3.2 : 0)}" y1="${y1 + (y1 === y2 ? 3.2 : 0)}" x2="${x2 + (x1 === x2 ? 3.2 : 0)}" y2="${y2 + (y1 === y2 ? 3.2 : 0)}" stroke="${col}" stroke-width="${Math.max(0.75, wdt / 2)}"/>`;
+        const col = b.color || el.tableBorderColor || el.color;
+        if (b.style === "double") {
+          const dx = x1 === x2 ? 1.6 : 0, dy = y1 === y2 ? 1.6 : 0;
+          const dw = Math.max(0.75, wdt / 2);
+          inner += `<line x1="${x1 - dx}" y1="${y1 - dy}" x2="${x2 - dx}" y2="${y2 - dy}" stroke="${col}" stroke-width="${dw}"/>`;
+          inner += `<line x1="${x1 + dx}" y1="${y1 + dy}" x2="${x2 + dx}" y2="${y2 + dy}" stroke="${col}" stroke-width="${dw}"/>`;
+          return;
+        }
+        const dash = borderDash(b.style, wdt);
+        inner += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${wdt}"${dash ? ` stroke-dasharray="${dash}"` : ""}${b.style === "dotted" ? ` stroke-linecap="round"` : ""}/>`;
       };
-      for (let c = 1; c < cols; c++) for (let r = 0; r < rows; r++) {
-        const mL = mergeAt(el.merges, r, c - 1), mR = mergeAt(el.merges, r, c);
-        if (mL && mL === mR) continue;
-        seg(el.x + colSpans[c].start, el.y + rowSpans[r].start, el.x + colSpans[c].start, el.y + rowSpans[r].start + rowSpans[r].size, innerV);
+      for (const sg of tableBorderSegments(el)) {
+        if (sg.orient === "v") {
+          const x = el.x + (sg.boundary === 0 ? 0 : sg.boundary === cols ? el.w : colSpans[sg.boundary].start);
+          seg(x, el.y + rowSpans[sg.index].start, x, el.y + rowSpans[sg.index].start + rowSpans[sg.index].size, sg.style);
+        } else {
+          const y = el.y + (sg.boundary === 0 ? 0 : sg.boundary === rows ? el.h : rowSpans[sg.boundary].start);
+          seg(el.x + colSpans[sg.index].start, y, el.x + colSpans[sg.index].start + colSpans[sg.index].size, y, sg.style);
+        }
       }
-      for (let r = 1; r < rows; r++) for (let c = 0; c < cols; c++) {
-        const mU = mergeAt(el.merges, r - 1, c), mD = mergeAt(el.merges, r, c);
-        if (mU && mU === mD) continue;
-        seg(el.x + colSpans[c].start, el.y + rowSpans[r].start, el.x + colSpans[c].start + colSpans[c].size, el.y + rowSpans[r].start, r === 1 && bd.headerBottom ? bd.headerBottom : innerH);
-      }
-      if (!(bd.outer && bd.outer.width === 0))
-        inner += `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" fill="none" stroke="${bd.outer?.color || el.tableBorderColor || el.color}" stroke-width="${bd.outer ? bd.outer.width : el.strokeWidth}"/>`;
       break;
     }
     case "text": {

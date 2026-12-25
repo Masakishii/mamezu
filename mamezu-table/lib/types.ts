@@ -100,6 +100,15 @@ export type TableCellType =
   | { kind: "check"; state: 0 | 1 | 2 }
   | { kind: "list"; listId: string };
 export interface TableBorderStyle { width: number; style: "solid" | "dashed" | "dotted" | "double"; color?: string }
+/** セルの辺（Handsontable customBorders 方式の個別罫線） */
+export type BorderSide = "top" | "right" | "bottom" | "left";
+/** セルごとの辺別罫線。未指定の辺は表全体（tableBorders プリセット）に従う。width:0 は「なし」 */
+export interface TableCellBorders {
+  top?: TableBorderStyle;
+  right?: TableBorderStyle;
+  bottom?: TableBorderStyle;
+  left?: TableBorderStyle;
+}
 export interface TableBorders {
   outer?: TableBorderStyle;
   inner?: TableBorderStyle;
@@ -182,7 +191,8 @@ export interface DrawEl {
   cellStyles?: Record<string, TableCellStyle>; // "r_c" キー
   merges?: TableMerge[]; // 表入り版: セル結合
   cellTypes?: Record<string, TableCellType>; // 表入り版: チェック/リスト "r_c" キー
-  tableBorders?: TableBorders; // 表入り版: 罫線
+  tableBorders?: TableBorders; // 表入り版: 罫線（表全体プリセット）
+  cellBorders?: Record<string, TableCellBorders>; // 表入り版: セル/範囲の辺ごとの個別罫線 "r_c" キー（cellStyles とは分離。未指定時は tableBorders 表示）
   headerColBgColor?: string;
   tableBgColor?: string;
   tableTextColor?: string;

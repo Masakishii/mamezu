@@ -1,7 +1,7 @@
 // 表（DrawEl table / PC版 table）の数式評価とセル配置計算。
 // 数式は PC版 evaluateTableCell と同仕様（SUM/AVERAGE/MIN/MAX/COUNT・セル参照・四則演算）。
 
-import type { TableBorders, TableCellType, TableMerge } from "./types";
+import type { BorderSide, TableBorderStyle, TableBorders, TableCellBorders, TableCellType, TableMerge } from "./types";
 
 export interface TableLike {
   rows?: number;
@@ -124,8 +124,8 @@ export function isMergeCovered(merges: TableMerge[] | undefined, r: number, c: n
   const m = mergeAt(merges, r, c);
   return !!m && !(m.r === r && m.c === c);
 }
-/** 行・列の挿入/削除に合わせて merges / cellStyles / cellTypes のキーを追従させる */
-export function remapTableMeta<T extends { merges?: TableMerge[]; cellStyles?: Record<string, unknown>; cellTypes?: Record<string, unknown> }>(
+/** 行・列の挿入/削除に合わせて merges / cellStyles / cellTypes / cellBorders のキーを追従させる */
+export function remapTableMeta<T extends { merges?: TableMerge[]; cellStyles?: Record<string, unknown>; cellTypes?: Record<string, unknown>; cellBorders?: Record<string, unknown> }>(
   el: T, axis: "row" | "col", op: "insert" | "delete", index: number
 ): Partial<T> {
   const shiftKey = (key: string): string | null => {
@@ -152,7 +152,7 @@ export function remapTableMeta<T extends { merges?: TableMerge[]; cellStyles?: R
     if (nspan < 1 || (nspan === 1 && (axis === "row" ? m.cs : m.rs) === 1)) return [];
     return [axis === "row" ? { ...m, r: ns, rs: nspan } : { ...m, c: ns, cs: nspan }];
   });
-  return { merges, cellStyles: remapRec(el.cellStyles), cellTypes: remapRec(el.cellTypes) } as Partial<T>;
+  return { merges, cellStyles: remapRec(el.cellStyles), cellTypes: remapRec(el.cellTypes), cellBorders: remapRec(el.cellBorders) } as Partial<T>;
 }
 export const BORDER_PRESETS: Record<string, { label: string; borders: TableBorders }> = {
   standard: { label: "標準", borders: {} },
@@ -163,4 +163,149 @@ export const BORDER_PRESETS: Record<string, { label: string; borders: TableBorde
 };
 export function borderDash(style: string, w: number): string | undefined {
   return style === "dashed" ? `${w * 3.4} ${w * 2.2}` : style === "dotted" ? `0.1 ${w * 2.4}` : undefined;
+}
+
+// ---- セル/範囲の辺ごとの個別罫線（cellBorders。Handsontable customBorders 方式） ----
+// 優先順位: 個別指定（隣接セルの対辺を含む） > 見出し下線 > 表全体プリセット（inner/innerV/innerH/outer） > 既定。
+// 未指定の表は従来どおり tableBorders プリセット表示になる（既存JSON互換）。
+
+export interface BorderTableLike {
+  rows?: number;
+  cols?: number;
+  merges?: TableMerge[];
+  tableBorders?: TableBorders;
+  cellBorders?: Record<string, TableCellBorders>;
+  strokeWidth?: number;
+  lineStyle?: string;
+}
+
+/** 描画用に解決済みの罫線1辺分。orient v: boundary=列境界0..cols, index=行 / h: boundary=行境界0..rows, index=列 */
+export interface TableBorderSegment {
+  orient: "v" | "h";
+  boundary: number;
+  index: number;
+  style: TableBorderStyle;
+}
+
+function sideBorder(el: BorderTableLike, r: number, c: number, side: BorderSide): TableBorderStyle | undefined {
+  const cb = el.cellBorders;
+  if (!cb) return undefined;
+  const m = mergeAt(el.merges, r, c);
+  if (m) {
+    // 結合セルは結合範囲の外辺に当たる場合のみ左上セル（アンカー）の指定を使う
+    const onEdge =
+      (side === "top" && r === m.r) || (side === "bottom" && r === m.r + m.rs - 1) ||
+      (side === "left" && c === m.c) || (side === "right" && c === m.c + m.cs - 1);
+    if (onEdge) {
+      const a = cb[`${m.r}_${m.c}`]?.[side];
+      if (a) return a;
+    }
+  }
+  return cb[`${r}_${c}`]?.[side];
+}
+
+/**
+ * 表の全罫線を辺セグメント列に解決する（画面・SVG・PDF共通）。
+ * 結合セル内部の辺は出さない。width:0 の辺は出さない。
+ * outerDefW: 外枠未指定時の太さ（画面/SVGは el.strokeWidth、PDFは従来どおり2）。
+ */
+export function tableBorderSegments(el: BorderTableLike, outerDefW?: number): TableBorderSegment[] {
+  const rows = Math.max(1, el.rows || 1);
+  const cols = Math.max(1, el.cols || 1);
+  const bd = el.tableBorders || {};
+  const innerV = bd.innerV || bd.inner;
+  const innerH = bd.innerH || bd.inner;
+  const outerFallback: TableBorderStyle = bd.outer || {
+    width: outerDefW ?? el.strokeWidth ?? 3.5,
+    style: el.lineStyle === "dashed" || el.lineStyle === "dotted" ? el.lineStyle : "solid",
+  };
+  const innerFallback: TableBorderStyle = { width: 1.4, style: "solid" };
+  const segs: TableBorderSegment[] = [];
+  const push = (orient: "v" | "h", boundary: number, index: number, style: TableBorderStyle) => {
+    if (style.width > 0) segs.push({ orient, boundary, index, style });
+  };
+  // 縦線（列境界 0..cols）
+  for (let b = 0; b <= cols; b++) {
+    for (let r = 0; r < rows; r++) {
+      if (b > 0 && b < cols) {
+        const mL = mergeAt(el.merges, r, b - 1), mR = mergeAt(el.merges, r, b);
+        if (mL && mL === mR) continue;
+      }
+      const style =
+        (b > 0 ? sideBorder(el, r, b - 1, "right") : undefined) ??
+        (b < cols ? sideBorder(el, r, b, "left") : undefined) ??
+        (b === 0 || b === cols ? outerFallback : innerV || innerFallback);
+      push("v", b, r, style);
+    }
+  }
+  // 横線（行境界 0..rows）
+  for (let b = 0; b <= rows; b++) {
+    for (let c = 0; c < cols; c++) {
+      if (b > 0 && b < rows) {
+        const mU = mergeAt(el.merges, b - 1, c), mD = mergeAt(el.merges, b, c);
+        if (mU && mU === mD) continue;
+      }
+      const style =
+        (b > 0 ? sideBorder(el, b - 1, c, "bottom") : undefined) ??
+        (b < rows ? sideBorder(el, b, c, "top") : undefined) ??
+        (b === 0 || b === rows ? outerFallback : b === 1 && bd.headerBottom ? bd.headerBottom : innerH || innerFallback);
+      push("h", b, c, style);
+    }
+  }
+  return segs;
+}
+
+export type CellBorderMode = "all" | "outer" | "inner" | "innerH" | "innerV" | BorderSide;
+
+/**
+ * 範囲へ個別罫線を適用した新しい cellBorders を返す（元の表は変更しない）。
+ * style=null は個別指定のクリア（表全体プリセット表示へ戻す）。width:0 は「なし」の明示。
+ * 隣接セルがある辺は対辺にも同じ指定を書く（Handsontable方式。どちら側から見ても同じ線になる）。
+ */
+export function applyCellBorders(
+  el: BorderTableLike,
+  range: { r1: number; r2: number; c1: number; c2: number },
+  mode: CellBorderMode,
+  style: TableBorderStyle | null
+): Record<string, TableCellBorders> {
+  const rows = Math.max(1, el.rows || 1);
+  const cols = Math.max(1, el.cols || 1);
+  const r1 = Math.max(0, Math.min(range.r1, range.r2)), r2 = Math.min(rows - 1, Math.max(range.r1, range.r2));
+  const c1 = Math.max(0, Math.min(range.c1, range.c2)), c2 = Math.min(cols - 1, Math.max(range.c1, range.c2));
+  const next: Record<string, TableCellBorders> = {};
+  for (const [k, v] of Object.entries(el.cellBorders || {})) next[k] = { ...v };
+  const setSide = (r: number, c: number, side: BorderSide) => {
+    if (r < 0 || r >= rows || c < 0 || c >= cols) return;
+    const key = `${r}_${c}`;
+    const entry = { ...(next[key] || {}) };
+    if (style) entry[side] = { ...style }; else delete entry[side];
+    if (Object.keys(entry).length) next[key] = entry; else delete next[key];
+    // 対辺にも書く
+    const opp: Record<BorderSide, [number, number, BorderSide]> = {
+      top: [r - 1, c, "bottom"], bottom: [r + 1, c, "top"], left: [r, c - 1, "right"], right: [r, c + 1, "left"],
+    };
+    const [nr, nc, ns] = opp[side];
+    if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) return;
+    const nkey = `${nr}_${nc}`;
+    const nentry = { ...(next[nkey] || {}) };
+    if (style) nentry[ns] = { ...style }; else delete nentry[ns];
+    if (Object.keys(nentry).length) next[nkey] = nentry; else delete next[nkey];
+  };
+  for (let r = r1; r <= r2; r++) {
+    for (let c = c1; c <= c2; c++) {
+      const sides: BorderSide[] = [];
+      if (mode === "all") sides.push("top", "right", "bottom", "left");
+      else if (mode === "outer") {
+        if (r === r1) sides.push("top");
+        if (r === r2) sides.push("bottom");
+        if (c === c1) sides.push("left");
+        if (c === c2) sides.push("right");
+      } else if (mode === "inner" || mode === "innerH" || mode === "innerV") {
+        if (mode !== "innerV" && r < r2) sides.push("bottom");
+        if (mode !== "innerH" && c < c2) sides.push("right");
+      } else sides.push(mode);
+      for (const side of sides) setSide(r, c, side);
+    }
+  }
+  return next;
 }
