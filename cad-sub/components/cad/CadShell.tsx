@@ -13,15 +13,31 @@ export default function CadShell() {
           <button id="btnUndo" title="元に戻す (Ctrl+Z)">↩ 戻す</button>
           <button id="btnRedo" title="やり直し (Ctrl+Y)">↪ 進む</button>
           <div className="sep"></div>
-          <button id="btnNew">新規</button>
-          <button id="btnSample">サンプル</button>
-          <button id="btnJsonSave">JSON保存</button>
-          <button id="btnJsonLoad">JSON読込</button>
-          <button id="btnDxfOut" className="warn">DXF書出</button>
-          <button id="btnDxfIn">DXF読込</button>
-          <button id="btnUnder">PDF/画像下絵</button>
-          <button id="btnPng">PNG</button>
-          <button id="btnPdfOut" className="warn">PDF出力</button>
+          <span className="menuWrap"><button className="menuBtn" data-menu="menuFile">📁 ファイル ▾</button>
+            <span className="menuPanel" id="menuFile">
+              <button id="btnNew">新規</button>
+              <button id="btnSample">サンプル</button>
+              <button id="btnJsonSave">JSON保存（ダウンロード）</button>
+              <button id="btnJsonLoad">JSON読込（ファイル）</button>
+            </span></span>
+          <span className="menuWrap"><button className="menuBtn" data-menu="menuOut">⬇ 書出 ▾</button>
+            <span className="menuPanel" id="menuOut">
+              <button id="btnDxfOut">DXF書出</button>
+              <button id="btnPdfOut">PDF出力</button>
+              <button id="btnPng">PNG</button>
+              <button id="btnCsv2">数量CSV</button>
+            </span></span>
+          <span className="menuWrap"><button className="menuBtn" data-menu="menuIn">⬆ 読込 ▾</button>
+            <span className="menuPanel" id="menuIn">
+              <button id="btnDxfIn">DXF読込</button>
+              <button id="btnUnder">PDF/画像下絵</button>
+            </span></span>
+          <span className="menuWrap"><button className="menuBtn" data-menu="menuNc">☁ Nextcloud ▾</button>
+            <span className="menuPanel" id="menuNc">
+              <button id="btnNcSave">Nextcloudへ保存</button>
+              <button id="btnNcList">Nextcloudから読込</button>
+              <button id="btnNcSettings">接続設定・自動バックアップ</button>
+            </span></span>
           <div className="sp"></div>
           <span className="chip" id="saveChip">自動保存 —</span>
           <span className="chip" id="testChip">自己テスト …</span>
@@ -209,13 +225,41 @@ export default function CadShell() {
                 <button id="btnQty">集計し直す</button>
                 <button id="btnCsv">数量CSV書出</button>
               </div>
+              <h3>Nextcloud直接アクセス</h3>
+              <p className="note">接続情報は画面設定で入力し、このブラウザに保存します（サーバ・.envには置きません）。</p>
+              <div className="grid2">
+                <label className="note">URL<input type="text" id="ncUrl" placeholder="https://cloud.thanksadd.xyz" /></label>
+                <label className="note">保存フォルダ<input type="text" id="ncDir" defaultValue="CAD" /></label>
+                <label className="note">ユーザー名<input type="text" id="ncUser" autoComplete="username" /></label>
+                <label className="note">アプリパスワード<input type="password" id="ncPass" autoComplete="current-password" /></label>
+              </div>
+              <div className="row">
+                <button id="btnNcTest">接続テスト</button>
+                <button id="btnNcSave2">保存</button>
+                <button id="btnNcList2">一覧・読込</button>
+              </div>
+              <div id="ncFiles" style={{ display: "flex", flexDirection: "column", gap: 6 }}></div>
+              <h3>自動バックアップ</h3>
+              <div className="grid2">
+                <label className="note">保存先
+                  <select id="bkWhere" defaultValue="local">
+                    <option value="none">しない</option>
+                    <option value="local">ローカル（ブラウザ）</option>
+                    <option value="nextcloud">Nextcloud</option>
+                    <option value="both">両方</option>
+                  </select></label>
+                <label className="note">間隔（分）<input type="number" id="bkMin" defaultValue="5" min="1" max="120" /></label>
+                <label className="note">保持世代<input type="number" id="bkKeep" defaultValue="10" min="1" max="50" /></label>
+                <button id="btnBkNow">今すぐバックアップ</button>
+              </div>
+              <div id="bkList" style={{ display: "flex", flexDirection: "column", gap: 6 }}></div>
               <h3>保存・受け渡し</h3>
               <p className="note">・<b>自動保存</b>：編集のたびにこのブラウザへ保存し、再訪時に復旧します（試作段階）。<br />
               ・<b>JSON</b>：図面全体（レイヤー・寸法・オリジナルブロック含む）の保存／読込。<br />
               ・<b>DXF</b>：mm単位宣言（INSUNITS=4）・レイヤー・線種付きで書き出し。読込はLINE／LWPOLYLINE／CIRCLE／ARC／TEXT／POINTに対応。<br />
-              ・<b>Nextcloud直接保存</b>：豆図へ組み込む段階で、豆図と同じ「画面設定・ブラウザ保存」の接続方式で追加します（試作ではドメイン・ポートを消費しないため未接続）。</p>
+              ・<b>Nextcloud直接保存</b>：上の接続設定（ブラウザ保存）で保存・読込できます。自動バックアップ先にも選べます。</p>
               <h3>未実装（組み込み段階）</h3>
-              <p className="note">フィレット／面取り、トリムの高度化、PDFベクター取り込み・ページ編集、変更履歴（雲マーク＋改訂番号の対応付け）、Nextcloud直接保存。スタンプブロックは共通マスター3,742点＋合体パック167点＝白黒3,909点＋分類別カラー3,909点を圧縮埋め込み済み。絵文字はUnicode全カテゴリ（顔・人・動物・食べ物・乗り物・道具・記号・旗等）を圧縮埋め込みし、番号系（通り芯・丸数字・部屋・階・設備・検査/写真・レベル等）は生成して大量追加済み。ブロック配置時は絵柄だけ表示し、後ろに三角・丸・四角のプレースホルダは描きません。描画エンジン（連続線・スナップ・座標変換）は分離して自己テストで守る構成です。</p>
+              <p className="note">フィレット／面取り、トリムの高度化、PDFベクター取り込み・ページ編集、変更履歴（雲マーク＋改訂番号の対応付け）。スタンプブロックは共通マスター3,742点＋合体パック167点＝白黒3,909点＋分類別カラー3,909点を圧縮埋め込み済み。絵文字はUnicode全カテゴリ（顔・人・動物・食べ物・乗り物・道具・記号・旗等）を圧縮埋め込みし、番号系（通り芯・丸数字・部屋・階・設備・検査/写真・レベル等）は生成して大量追加済み。ブロック配置時は絵柄だけ表示し、後ろに三角・丸・四角のプレースホルダは描きません。描画エンジン（連続線・スナップ・座標変換）は分離して自己テストで守る構成です。</p>
               <h3>操作メモ</h3>
               <p className="note">左→右ドラッグ＝<b>窓選択</b>（完全内包・青）、右→左＝<b>交差選択</b>（触れた図形・緑）。選択図形の□グリップをドラッグで頂点編集。スタンプ／ブロックは橙グリップ8方向で拡縮（Shiftで縦横比固定の入/切）。ホイール／ピンチで画面拡大縮小、Space＋ドラッグ・中ボタン・「画面移動」でパン。右クリック／Escで確定・取消、Enterで連続線を確定、Cで閉じる。</p>
             </div>

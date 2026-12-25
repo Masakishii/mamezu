@@ -113,3 +113,15 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 #panel select,#panel input[type=text],#panel input[type=number]{color:var(--ink);background:#0f141d}
 #panel select option{color:#e8edf5;background:#161c26}
 #tabs button{color:var(--mut)} #tabs button.on{color:var(--acc)}
+
+/* メニュー */
+.menuWrap{position:relative;flex:none}
+.menuPanel{display:none;position:absolute;left:0;top:calc(100% + 4px);z-index:80;min-width:230px;
+  background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:6px;
+  flex-direction:column;gap:4px;box-shadow:0 14px 36px #000b}
+.menuPanel.open{display:flex}
+.menuPanel button{text-align:left;width:100%}
+#panel input[type=password]{min-height:36px;background:#0f141d;border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:100%;color:var(--ink)}
+.ncrow{display:flex;align-items:center;gap:6px;padding:5px 6px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--ink)}
+.ncrow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ncrow button{min-height:32px;padding:2px 8px;font-size:12px}

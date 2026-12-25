@@ -924,8 +924,162 @@ function sanitizeDoc(d){
 function refreshAll(){
   refreshLayers();refreshProp();buildBlocks();syncPlacementInputs();refreshQty();draw();
 }
+
+/* ---------- メニュー / Nextcloud / 自動バックアップ ---------- */
+document.querySelectorAll(".menuBtn").forEach(function(b){
+  b.addEventListener("click",function(ev){
+    ev.stopPropagation();
+    var panel=$(b.dataset.menu),was=panel.classList.contains("open");
+    document.querySelectorAll(".menuPanel").forEach(function(x){x.classList.remove("open");});
+    if(!was)panel.classList.add("open");
+  });
+});
+document.addEventListener("click",function(){
+  document.querySelectorAll(".menuPanel").forEach(function(x){x.classList.remove("open");});
+});
+var csv2=$("btnCsv2");if(csv2)csv2.addEventListener("click",function(){$("btnCsv").click();});
+function ncSettings(){
+  try{return JSON.parse(localStorage.getItem("cadNcSettings")||"{}");}catch(e){return{};}
+}
+function ncSaveSettings(){
+  var s={url:$("ncUrl").value.trim(),user:$("ncUser").value.trim(),
+    appPassword:$("ncPass").value,dir:$("ncDir").value.trim()||"CAD"};
+  try{localStorage.setItem("cadNcSettings",JSON.stringify(s));}catch(e){}
+  return s;
+}
+function ncInitInputs(){
+  var s=ncSettings();
+  $("ncUrl").value=s.url||"";$("ncUser").value=s.user||"";
+  $("ncPass").value=s.appPassword||"";$("ncDir").value=s.dir||"CAD";
+  ["ncUrl","ncUser","ncPass","ncDir"].forEach(function(id){
+    $(id).addEventListener("change",ncSaveSettings);});
+}
+function ncApi(action,extra){
+  var s=ncSaveSettings();
+  if(!s.url||!s.user||!s.appPassword){
+    toast("Nextcloud接続設定を入れてください（集計・保存タブ）");
+    showTab("io");$("panel").classList.add("open");
+    return Promise.reject(new Error("未設定"));
+  }
+  return fetch("api/nextcloud",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(Object.assign({action:action,nc:s},extra||{}))})
+    .then(function(r){return r.json().then(function(j){
+      if(!j.ok)throw new Error(j.error||"Nextcloudエラー");return j;});});
+}
+function ncSaveDoc(name){
+  return ncApi("save",{name:name||((doc.name||"図面")+".json"),
+    content:JSON.stringify(doc,null,1)});
+}
+function ncListFiles(){
+  ncApi("list").then(function(j){
+    var box=$("ncFiles");box.innerHTML="";
+    var files=(j.files||[]).filter(function(f){return /\.json$/i.test(f.name);});
+    if(!files.length){box.innerHTML='<p class="note">JSONファイルがありません</p>';}
+    files.forEach(function(f){
+      var row=document.createElement("div");row.className="ncrow";
+      var nm=document.createElement("span");nm.className="nm";
+      nm.textContent=f.name+"（"+Math.round((f.size||0)/1024)+"KB）";
+      var open=document.createElement("button");open.textContent="読込";
+      open.addEventListener("click",function(){
+        ncApi("open",{name:f.name}).then(function(r){
+          var d=JSON.parse(r.content);
+          if(!d||!Array.isArray(d.entities))throw new Error("形式が違います");
+          pushUndo();doc=sanitizeDoc(Object.assign(emptyDoc(),d));
+          selection=[];draft=null;loadUnderlayImage();refreshAll();zoomFit();
+          toast("Nextcloudから読み込みました："+f.name);
+        }).catch(function(e){toast("読込失敗："+e.message);});
+      });
+      var del=document.createElement("button");del.textContent="削除";
+      del.addEventListener("click",function(){
+        if(!confirm(f.name+" を削除しますか"))return;
+        ncApi("delete",{name:f.name}).then(function(){toast("削除しました");ncListFiles();})
+          .catch(function(e){toast("削除失敗："+e.message);});
+      });
+      row.appendChild(nm);row.appendChild(open);row.appendChild(del);box.appendChild(row);
+    });
+    showTab("io");$("panel").classList.add("open");
+  }).catch(function(e){if(e.message!=="未設定")toast("一覧失敗："+e.message);});
+}
+function bkSettings(){
+  try{return JSON.parse(localStorage.getItem("cadBackupSettings")||"{}");}catch(e){return{};}
+}
+function bkSaveSettings(){
+  var s={where:$("bkWhere").value,min:+$("bkMin").value||5,keep:+$("bkKeep").value||10};
+  try{localStorage.setItem("cadBackupSettings",JSON.stringify(s));}catch(e){}
+  return s;
+}
+function bkLocalList(){
+  try{return JSON.parse(localStorage.getItem("cadBackups")||"[]");}catch(e){return[];}
+}
+function bkRenderList(){
+  var box=$("bkList");if(!box)return;box.innerHTML="";
+  bkLocalList().slice().reverse().forEach(function(b){
+    var row=document.createElement("div");row.className="ncrow";
+    var nm=document.createElement("span");nm.className="nm";nm.textContent="ローカル "+b.at;
+    var btn=document.createElement("button");btn.textContent="復元";
+    btn.addEventListener("click",function(){
+      pushUndo();doc=sanitizeDoc(Object.assign(emptyDoc(),JSON.parse(b.json)));
+      selection=[];draft=null;loadUnderlayImage();refreshAll();zoomFit();
+      toast("バックアップから復元しました（"+b.at+"）");
+    });
+    row.appendChild(nm);row.appendChild(btn);box.appendChild(row);
+  });
+}
+var bkLastJson="";
+function bkRun(manual){
+  var s=bkSaveSettings();
+  if(s.where==="none"&&!manual)return;
+  var json=JSON.stringify(doc);
+  if(!manual&&json===bkLastJson)return;
+  bkLastJson=json;
+  var now=new Date(),at=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+
+    String(now.getDate()).padStart(2,"0")+" "+String(now.getHours()).padStart(2,"0")+":"+
+    String(now.getMinutes()).padStart(2,"0")+":"+String(now.getSeconds()).padStart(2,"0");
+  if(s.where==="local"||s.where==="both"||manual){
+    try{
+      var list=bkLocalList();list.push({at:at,json:json});
+      while(list.length>Math.max(1,s.keep))list.shift();
+      localStorage.setItem("cadBackups",JSON.stringify(list));bkRenderList();
+    }catch(e){if(manual)toast("ローカル保存容量超過");}
+  }
+  if(s.where==="nextcloud"||s.where==="both"){
+    var fn="backup_"+(doc.name||"図面")+"_"+at.replace(/[^0-9]/g,"")+".json";
+    ncSaveDoc(fn).then(function(){toast("自動バックアップ（Nextcloud）："+fn);})
+      .catch(function(e){if(manual)toast("Nextcloudバックアップ失敗："+e.message);});
+  }
+  if(manual&&(s.where==="local"||s.where==="none"))toast("バックアップしました（ローカル）");
+}
+var bkTimer=null;
+function bkArm(){
+  clearInterval(bkTimer);
+  var s=bkSettings(),min=Math.max(1,s.min||5);
+  bkTimer=setInterval(function(){bkRun(false);},min*60000);
+}
+function ncBackupInit(){
+  ncInitInputs();
+  var s=bkSettings();
+  if(s.where)$("bkWhere").value=s.where;
+  if(s.min)$("bkMin").value=s.min;
+  if(s.keep)$("bkKeep").value=s.keep;
+  ["bkWhere","bkMin","bkKeep"].forEach(function(id){
+    $(id).addEventListener("change",function(){bkSaveSettings();bkArm();});});
+  $("btnBkNow").addEventListener("click",function(){bkRun(true);});
+  $("btnNcTest").addEventListener("click",function(){
+    ncApi("test").then(function(){toast("Nextcloud接続OK");})
+      .catch(function(e){if(e.message!=="未設定")toast("接続失敗："+e.message);});});
+  var save=function(){ncSaveDoc().then(function(r){toast("Nextcloudへ保存："+r.name);})
+    .catch(function(e){if(e.message!=="未設定")toast("保存失敗："+e.message);});};
+  $("btnNcSave").addEventListener("click",save);
+  $("btnNcSave2").addEventListener("click",save);
+  $("btnNcList").addEventListener("click",ncListFiles);
+  $("btnNcList2").addEventListener("click",ncListFiles);
+  $("btnNcSettings").addEventListener("click",function(){
+    showTab("io");$("panel").classList.add("open");});
+  bkRenderList();bkArm();
+}
+
 /* ---------- 初期化 ---------- */
-buildTools();buildTabs();buildStyleControls();
+buildTools();buildTabs();buildStyleControls();ncBackupInit();
 (function init(){
   var restored=false;
   try{
