@@ -496,11 +496,32 @@ var Engine=(function(){
                    pt(e.pts[0].x+e.r*Math.cos(t1),e.pts[0].y+e.r*Math.sin(t1))]);}
     }
     else if(e.type==="dim"&&e.pts.length>=2){segs.push([e.pts[0],e.pts[1]]);}
+    else if(e.type==="centerMark"){var cs=e.size||900;
+      segs.push([pt(e.pts[0].x-cs,e.pts[0].y),pt(e.pts[0].x+cs,e.pts[0].y)]);
+      segs.push([pt(e.pts[0].x,e.pts[0].y-cs),pt(e.pts[0].x,e.pts[0].y+cs)]);}
+    else if(e.type==="centerLine"&&e.pts.length>=2){segs.push([e.pts[0],e.pts[1]]);}
+    else if(e.type==="table"){
+      var rows=Array.isArray(e.rows)&&e.rows.length?e.rows:[["",""]];
+      var cols=Math.max.apply(null,rows.map(function(r){return r.length;}));
+      var tw=0;for(var ci=0;ci<cols;ci++)tw+=(e.colWidths&&e.colWidths[ci])||e.colW||2400;
+      var th=(e.rowH||700)*rows.length,o=e.pts[0];
+      segs.push([o,pt(o.x+tw,o.y)],[pt(o.x+tw,o.y),pt(o.x+tw,o.y-th)],
+        [pt(o.x+tw,o.y-th),pt(o.x,o.y-th)],[pt(o.x,o.y-th),o]);
+    }
     return segs;
   }
   function bbox(e){
     var xs=[],ys=[],i;
     if(e.type==="circle"||e.type==="arc"){var c=e.pts[0];return{minx:c.x-e.r,miny:c.y-e.r,maxx:c.x+e.r,maxy:c.y+e.r};}
+    if(e.type==="centerMark"){var cs2=e.size||900;
+      return{minx:e.pts[0].x-cs2,miny:e.pts[0].y-cs2,maxx:e.pts[0].x+cs2,maxy:e.pts[0].y+cs2};}
+    if(e.type==="table"){
+      var rows2=Array.isArray(e.rows)&&e.rows.length?e.rows:[["",""]];
+      var cols2=Math.max.apply(null,rows2.map(function(r){return r.length;}));
+      var tw2=0;for(var cj=0;cj<cols2;cj++)tw2+=(e.colWidths&&e.colWidths[cj])||e.colW||2400;
+      return{minx:e.pts[0].x,miny:e.pts[0].y-(e.rowH||700)*rows2.length,
+        maxx:e.pts[0].x+tw2,maxy:e.pts[0].y};
+    }
     if(e.type==="block"){var sx=750*(e.scaleX||e.scale||1),sy=750*(e.scaleY||e.scale||1);
       return{minx:e.pts[0].x-sx,miny:e.pts[0].y-sy,maxx:e.pts[0].x+sx,maxy:e.pts[0].y+sy};}
     for(i=0;i<e.pts.length;i++){xs.push(e.pts[i].x);ys.push(e.pts[i].y);}
@@ -719,6 +740,8 @@ var Engine=(function(){
         by=(p.y-e.pts[0].y)/(750*(e.scaleY||e.scale||1));
         d=(bx*bx+by*by<=1)?0:dist(p,e.pts[0]);}
       else if(e.type==="hatch"||e.type==="cloud"){if(pointInPoly(p,e.pts))d=0;}
+      else if(e.type==="table"){if(pointInRect(p,bbox(e)))d=0;}
+      else if(e.type==="centerMark"){d=dist(p,e.pts[0]);}
       entitySegments(e).forEach(function(s){d=Math.min(d,projOnSeg(p,s[0],s[1]).d);});
       if(d<=bestD){bestD=d;best=e;}
     }

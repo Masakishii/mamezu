@@ -20,12 +20,13 @@
 | `app/page.tsx` | 単体起動時の入口（`/cad` へリダイレクト） |
 | `app/api/health/route.ts` | health（`{ok:true, app:"cad-sub", ...}`） |
 | `components/cad/CadShell.tsx` | 画面シェル（静的マークアップ。id は試作から引き継ぎ） |
-| `components/cad/CadLoader.tsx` | データ取得＋4スクリプトの順序読み込み（`basePath` で組み込み先に合わせる） |
+| `components/cad/CadLoader.tsx` | データ取得＋5スクリプトの順序読み込み（`basePath` で組み込み先に合わせる） |
 | `components/cad/cad.css` | `/cad` 専用スタイル |
 | `public/cad-assets/01-definitions-engine.js` | ①定義データ＋②描画エンジン（連続線・スナップ・座標変換、純粋関数） |
 | `public/cad-assets/02-state-render.js` | ③状態・描画 |
 | `public/cad-assets/03-operations.js` | ④操作（ポインタ・作図・編集） |
-| `public/cad-assets/04-panels-io-selftest.js` | ⑤パネル・入出力・自己テスト22件・初期化 |
+| `public/cad-assets/04-panels-io-selftest.js` | ⑤パネル・入出力・自己テスト・初期化 |
+| `public/cad-assets/05-advanced.js` | ⑥拡張（配列・表/Excel・リンク・拘束・ビュー等） |
 | `public/cad-assets/data/stamp-blocks.txt` | スタンプブロック圧縮データ（gzip+base64、約605KB） |
 | `public/cad-assets/data/emoji-blocks.txt` | 絵文字ブロック圧縮データ（gzip+base64、約46KB） |
 | `install-nodocker.sh` | VPS用デプロイ（Node+pm2、ポート3006競合時は中止） |
@@ -33,7 +34,7 @@
 
 描画エンジン（01）は過去の破綻点（連続線・スナップ）を固定する場所。
 機能追加はエンジンを触らず周辺（02〜04・UI・変換・保存）で行い、
-エンジンに触る場合は自己テスト22件の合格を条件にする。
+エンジンに触る場合は自己テスト41件の合格を条件にする。
 
 ## 機能（試作から移行）
 
@@ -42,7 +43,12 @@
 ブロック19,737種（基本・現場59＋白黒3,909＋カラー3,909＋絵文字3,773＋番号7,907＋丸猫・面白180）、
 DXF入出力、PDF出力・下絵（PDF.js は試作と同じCDN読み込み）、図面枠・表題欄、
 数量集計CSV、SVG/図形CSV/JPG入出力、ドラッグ＆ドロップ読込、
-端点・中点ガイド（水平・垂直・直角・ガイド交点スナップ）、自己テスト28件内蔵。
+端点・中点ガイド（水平・垂直・直角・ガイド交点スナップ）、自己テスト41件内蔵。
+2026-12-26追加: モデル図/レイアウト図タブ、複数レイアウト（A4〜A0・縦横・図面枠・表題欄）、
+ビューポート（モデル範囲・縮尺・レイヤー表示状態・ロック）、印刷スタイル（カラー/白黒/グレー・
+色→印刷色/線幅）、現在/全レイアウトPDF。拡張タブに矩形・円形・パス配列、中心マーク/中心線、
+表、Excel（.xlsx/.csv/.tsv）読み込みとデータリンク、データ書き出し（CSV/JSON/表配置）、
+ダイナミックブロック土台、フィールド、パラメトリック拘束土台、パージ、名前付きビュー。
 
 ## ローカル確認
 
@@ -55,4 +61,4 @@ npm run start   # http://127.0.0.1:3006/ → /cad、health は /api/health
 更新時は `npm run build` の postbuild が public/ と .next/static/ を
 standalone へ自動コピーする（コピー漏れでCSS・cad-assetsが404になり
 表示崩れ＋自己テスト18/22になった事故の再発防止、2026-12-25）。
-適用確認は health の `ui: "icons-menu-nextcloud-v2"` と自己テスト22/22。
+適用確認は health の `ui: "files-guide-layer-cat-fun-layout-adv-v8"` と自己テスト41/41。

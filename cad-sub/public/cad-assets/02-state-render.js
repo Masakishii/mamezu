@@ -12,8 +12,165 @@ var DEFAULT_LAYERS=[
  {name:"中心線",color:"#f472b6",lt:"center",lw:0.25,visible:true,locked:false},
  {name:"下書き",color:"#a78bfa",lt:"dashed",lw:0.25,visible:true,locked:false}
 ];
-function emptyDoc(){return{version:1,unit:"mm",name:"無題図面",layers:Engine.clone(DEFAULT_LAYERS),currentLayer:"新設",
-  entities:[],customBlocks:[],underlay:null};}
+
+/* ---------- モデル図／レイアウト図 ----------
+   モデル図: 実寸mmで作図する空間。
+   レイアウト図: 用紙mmの空間。ビューポートがモデル範囲を縮尺で映す。
+   旧JSON（layoutsなし）は既定レイアウトを自動生成して互換を保つ。 */
+var PAPER_SIZES={A4:[210,297],A3:[297,420],A2:[420,594],A1:[594,841],A0:[841,1189]};
+var PRINT_RULE_COLORS=[
+ ["#f87171","赤・解体"],["#fb923c","橙"],["#facc15","黄・寸法"],["#34d399","緑"],
+ ["#22d3ee","シアン"],["#38bdf8","青・新設"],["#f472b6","ピンク・中心線"],["#a78bfa","紫"],
+ ["#94a3b8","灰・既存"],["#64748b","濃灰・背景"],["#e8edf5","白"],["#111111","黒"]];
+function defaultPrintStyle(){
+  return{mode:"color",lwScale:1,rules:PRINT_RULE_COLORS.map(function(c){
+    return{color:c[0],name:c[1],printColor:c[0]==="#facc15"||c[0]==="#e8edf5"?"#111111":c[0],lw:null};})};
+}
+function defaultViewport(name){
+  return{id:uid(),name:name||"ビューポート1",x:20,y:38,w:380,h:232,
+    modelCx:9000,modelCy:4500,scale:50,locked:false,layerVisibility:{}};
+}
+function defaultLayout(name){
+  var vp=defaultViewport("全体図");
+  return{id:uid(),name:name||"レイアウト1",paper:"A3",orientation:"landscape",marginMm:10,
+    frame:true,titleSite:"川崎市現場（試作）",titleName:"解体範囲図",titleNo:"",titleDate:"",
+    printStyle:defaultPrintStyle(),viewports:[vp],activeViewportId:vp.id};
+}
+function layoutNum(v,fallback,min,max){
+  var n=+v;if(!isFinite(n))n=fallback;
+  if(min!==undefined)n=Math.max(min,n);
+  if(max!==undefined)n=Math.min(max,n);
+  return n;
+}
+function paperSize(layout){
+  var base=PAPER_SIZES[layout&&layout.paper]||PAPER_SIZES.A3;
+  return layout&&layout.orientation==="portrait"?{w:base[0],h:base[1]}:{w:base[1],h:base[0]};
+}
+function normalizeLayoutData(d){
+  if(!d||typeof d!=="object")return d;
+  if(!Array.isArray(d.layers)||!d.layers.length)d.layers=Engine.clone(DEFAULT_LAYERS);
+  var legacy=d.frame||d.printLayout||null;
+  if(!Array.isArray(d.layouts)||!d.layouts.length){
+    var first=defaultLayout("レイアウト1");
+    if(legacy){
+      if(PAPER_SIZES[legacy.size||legacy.paper])first.paper=legacy.size||legacy.paper;
+      if(legacy.orientation)first.orientation=legacy.orientation;
+      if(legacy.scale)first.viewports[0].scale=layoutNum(legacy.scale,100,1,10000);
+      if(legacy.site||legacy.titleSite)first.titleSite=String(legacy.site||legacy.titleSite);
+      if(legacy.name||legacy.titleName)first.titleName=String(legacy.name||legacy.titleName);
+      if(legacy.on!==undefined)first.frame=!!legacy.on;
+      if(legacy.frame!==undefined)first.frame=!!legacy.frame;
+    }
+    d.layouts=[first];
+  }
+  d.layouts.forEach(function(layout,li){
+    if(!layout||typeof layout!=="object")layout=d.layouts[li]={};
+    layout.id=String(layout.id||uid());
+    layout.name=String(layout.name||("レイアウト"+(li+1)));
+    if(!PAPER_SIZES[layout.paper])layout.paper="A3";
+    layout.orientation=layout.orientation==="portrait"?"portrait":"landscape";
+    layout.marginMm=layoutNum(layout.marginMm,10,0,50);
+    layout.frame=layout.frame!==false;
+    layout.titleSite=String(layout.titleSite||"");
+    layout.titleName=String(layout.titleName||"");
+    layout.titleNo=String(layout.titleNo||"");
+    layout.titleDate=String(layout.titleDate||"");
+    var ps=layout.printStyle&&typeof layout.printStyle==="object"?layout.printStyle:{};
+    var defPs=defaultPrintStyle();
+    ps.mode=["color","mono","gray"].indexOf(ps.mode)>=0?ps.mode:"color";
+    ps.lwScale=layoutNum(ps.lwScale,1,0.25,4);
+    var oldRules=Array.isArray(ps.rules)?ps.rules:[];
+    ps.rules=defPs.rules.map(function(def){
+      var hit=oldRules.filter(function(r){return r&&String(r.color).toLowerCase()===def.color;})[0]||{};
+      return{color:def.color,name:def.name,
+        printColor:/^#[0-9a-fA-F]{6}$/.test(hit.printColor||"")?hit.printColor:def.printColor,
+        lw:hit.lw===null||hit.lw===undefined||hit.lw===""?null:layoutNum(hit.lw,null,0.05,5)};
+    });
+    layout.printStyle=ps;
+    if(!Array.isArray(layout.viewports)||!layout.viewports.length)
+      layout.viewports=[defaultViewport("全体図")];
+    var paper=paperSize(layout);
+    layout.viewports.forEach(function(vp,vi){
+      if(!vp||typeof vp!=="object")vp=layout.viewports[vi]={};
+      vp.id=String(vp.id||uid());
+      vp.name=String(vp.name||("ビューポート"+(vi+1)));
+      vp.w=layoutNum(vp.w,Math.max(40,paper.w-40),10,paper.w);
+      vp.h=layoutNum(vp.h,Math.max(30,paper.h-65),10,paper.h);
+      vp.x=layoutNum(vp.x,20,-paper.w,paper.w);
+      vp.y=layoutNum(vp.y,38,-paper.h,paper.h);
+      vp.modelCx=layoutNum(vp.modelCx,9000);
+      vp.modelCy=layoutNum(vp.modelCy,4500);
+      vp.scale=layoutNum(vp.scale,100,1,10000);
+      vp.locked=!!vp.locked;
+      if(!vp.layerVisibility||typeof vp.layerVisibility!=="object")vp.layerVisibility={};
+      d.layers.forEach(function(l){
+        if(vp.layerVisibility[l.name]!==undefined)
+          vp.layerVisibility[l.name]=!!vp.layerVisibility[l.name];
+      });
+    });
+    if(!layout.viewports.some(function(vp){return vp.id===layout.activeViewportId;}))
+      layout.activeViewportId=layout.viewports[0].id;
+  });
+  if(!d.layouts.some(function(l){return l.id===d.activeLayoutId;}))
+    d.activeLayoutId=d.layouts[0].id;
+  d.activeSpace=d.activeSpace==="layout"?"layout":"model";
+  if(!Array.isArray(d.constraints))d.constraints=[];
+  if(!Array.isArray(d.dataLinks))d.dataLinks=[];
+  if(!Array.isArray(d.namedViews))d.namedViews=[];
+  d.constraints=d.constraints.filter(function(c){return c&&c.type&&c.a&&c.b;});
+  d.dataLinks=d.dataLinks.filter(function(x){return x&&x.id;});
+  d.namedViews=d.namedViews.filter(function(x){return x&&x.id&&x.name&&x.view;});
+  d.version=2;
+  return d;
+}
+function activeLayout(){
+  normalizeLayoutData(doc);
+  return doc.layouts.filter(function(l){return l.id===doc.activeLayoutId;})[0]||doc.layouts[0];
+}
+function activeViewport(layout){
+  layout=layout||activeLayout();
+  return layout.viewports.filter(function(vp){return vp.id===layout.activeViewportId;})[0]||layout.viewports[0];
+}
+function isLayoutSpace(){return !!(doc&&doc.activeSpace==="layout");}
+function vpLayerVisible(vp,layerName){
+  if(vp&&vp.layerVisibility&&vp.layerVisibility[layerName]!==undefined)
+    return !!vp.layerVisibility[layerName];
+  return layerOf(layerName).visible;
+}
+function modelBounds(){
+  if(!doc.entities.length)return{minx:0,miny:0,maxx:18000,maxy:9000};
+  var minx=1e18,miny=1e18,maxx=-1e18,maxy=-1e18;
+  doc.entities.forEach(function(e){var b=Engine.bbox(e);
+    minx=Math.min(minx,b.minx);miny=Math.min(miny,b.miny);
+    maxx=Math.max(maxx,b.maxx);maxy=Math.max(maxy,b.maxy);});
+  if(!isFinite(minx))return{minx:0,miny:0,maxx:18000,maxy:9000};
+  return{minx:minx,miny:miny,maxx:maxx,maxy:maxy};
+}
+var VIEWPORT_SCALES=[10,20,30,50,75,100,150,200,300,500,1000];
+function fitViewportToModel(vp){
+  var b=modelBounds(),padX=Math.max(500,(b.maxx-b.minx)*0.06),padY=Math.max(500,(b.maxy-b.miny)*0.06);
+  var mw=(b.maxx-b.minx)+padX*2,mh=(b.maxy-b.miny)+padY*2;
+  var need=Math.max(mw/Math.max(10,vp.w),mh/Math.max(10,vp.h));
+  vp.scale=VIEWPORT_SCALES.filter(function(sc){return sc>=need;})[0]||Math.ceil(need);
+  vp.modelCx=(b.minx+b.maxx)/2;vp.modelCy=(b.miny+b.maxy)/2;
+  return vp;
+}
+function viewportModelRect(vp){
+  var mw=vp.w*vp.scale,mh=vp.h*vp.scale;
+  return{minx:vp.modelCx-mw/2,miny:vp.modelCy-mh/2,maxx:vp.modelCx+mw/2,maxy:vp.modelCy+mh/2};
+}
+function viewportView(vp,paperView){
+  var vpCx=vp.x+vp.w/2,vpCy=vp.y+vp.h/2;
+  return{cx:vp.modelCx-(vpCx-paperView.cx)*vp.scale,
+    cy:vp.modelCy+(paperView.cy-vpCy)*vp.scale,
+    scale:paperView.scale/vp.scale};
+}
+function emptyDoc(){
+  var layout=defaultLayout("レイアウト1");
+  return{version:2,unit:"mm",name:"無題図面",layers:Engine.clone(DEFAULT_LAYERS),currentLayer:"新設",
+    entities:[],customBlocks:[],underlay:null,layouts:[layout],activeLayoutId:layout.id,activeSpace:"model",
+    constraints:[],dataLinks:[],namedViews:[]};
+}
 var doc=emptyDoc();
 var view={cx:9000,cy:4500,scale:0.045};
 var tool="select", selection=[], draft=null, dragState=null, hoverSnap=null, hoverGuide=null, trackingRefs=[], cursorWorld={x:0,y:0};
@@ -25,7 +182,8 @@ var defaults={color:null,lt:null,lw:null,hatch:"diag45",hatchGap:300,arrow:"fill
 var TOOLS=[
  ["作図",[["select","選択","V"],["pan","画面移動","H"],["line","直線","L"],["poly","連続線","PL"],["rect","矩形","REC"],
    ["circle","円","C"],["arc","円弧(3点)","A"],["text","文字","T"],["leader","引出線","LE"],["cloud","雲マーク","REV"],
-   ["hatchTool","ハッチ範囲","HAT"],["blockTool","ブロック","B"],["dimTool","寸法","DIM"]]],
+   ["hatchTool","ハッチ範囲","HAT"],["blockTool","ブロック","B"],["dimTool","寸法","DIM"],
+   ["centerMark","中心マーク","CM"],["centerLine","中心線","CL"],["tableTool","表","TB"]]],
  ["編集",[["extend","延長","EX"],["breakTool","分割","BR"],["stretch","ストレッチ","S"],["trimNote","トリム注記","TR"]]]
 ];
 var TOOL_HINTS={
@@ -45,10 +203,15 @@ var TOOL_HINTS={
  extend:"<b>延長</b>：伸ばしたい線の端点近くをクリック。他の線との交点まで延長します（境界が無ければ500mm）。",
  breakTool:"<b>分割</b>：線・連続線の切りたい位置をクリック。その点で2つに分割します（閉図形は開きます）。",
  stretch:"<b>ストレッチ</b>：まず範囲をドラッグ（交差選択）→次にドラッグで移動。窓内の頂点だけが動き、線が伸縮します。",
- trimNote:"<b>トリム</b>：試作では分割（BR）＋削除で代替してください。交点スナップで切断位置を正確に取れます。本格トリムは組み込み段階で追加予定です。"
+ trimNote:"<b>トリム</b>：試作では分割（BR）＋削除で代替してください。交点スナップで切断位置を正確に取れます。本格トリムは組み込み段階で追加予定です。",
+ centerMark:"<b>中心マーク</b>：円・円弧の中心、または任意点をクリック。大きさは「拡張」タブ。",
+ centerLine:"<b>中心線</b>：始点→終点。両端へ少し伸ばした一点鎖線で描きます。",
+ tableTool:"<b>表</b>：左上位置をクリック。「拡張」タブの行列・セル内容で配置し、配置後は選択して編集できます。"
 };
 function layerOf(name){return doc.layers.filter(function(l){return l.name===name;})[0]||doc.layers[0];}
 var printMode=false;
+var printLayoutOverride=null,layoutPreview=false,printViewport=null,currentPaperPxPerMm=null;
+var savedSpaceViews={model:null,layout:null};
 /* 画面表示色と印刷色の分離:
    画面（暗背景 #10151d）では黒・暗色を明色へ寄せて見えるようにし、
    印刷（PDF/JPG/PNG・白地）では明色を黒へ寄せる。図形データの色自体は変えない。 */
@@ -68,14 +231,39 @@ function toPrintColor(c){
   var lum=colorLum(c);if(lum===null)return "#111111";
   return lum>170?"#111111":c;
 }
-function printColor(c){return printMode?toPrintColor(c):toScreenColor(c);}
+function printStyleFor(layout){return (layout||printLayoutOverride||activeLayout()).printStyle||defaultPrintStyle();}
+function printRuleFor(c,layout){
+  var ps=printStyleFor(layout);
+  return ps.rules.filter(function(r){return r.color.toLowerCase()===String(c||"").toLowerCase();})[0]||null;
+}
+function grayColor(c){
+  var lum=colorLum(c);if(lum===null)return"#111111";
+  var g=Math.max(0,Math.min(210,Math.round(235-lum*0.82)));
+  return"#"+[g,g,g].map(function(v){return v.toString(16).padStart(2,"0");}).join("");
+}
+function printStyleColor(c,layout){
+  var ps=printStyleFor(layout);
+  if(ps.mode==="mono")return"#111111";
+  if(ps.mode==="gray")return grayColor(c);
+  var rule=printRuleFor(c,layout);
+  return rule?rule.printColor:toPrintColor(c);
+}
+function printColor(c){
+  if(printMode||layoutPreview)return printStyleColor(c,printLayoutOverride||activeLayout());
+  return toScreenColor(c);
+}
+function effPrintLw(e){
+  var ps=printStyleFor(printLayoutOverride||activeLayout());
+  var src=e.color||layerOf(e.layer).color,rule=printRuleFor(src,printLayoutOverride||activeLayout());
+  return (rule&&rule.lw?rule.lw:effLw(e)*ps.lwScale);
+}
 /* 白黒スタンプSVGの画面表示: 黒線→明色、白塗り→暗色地（印刷時は元のまま黒・白） */
 function screenSvg(svg){
   if(!/#111111|#000000/i.test(svg))return svg;
   return svg.replace(/fill="#ffffff"/gi,'fill="#232f42"')
     .replace(/#111111/gi,"#e8edf5").replace(/#000000/gi,"#e8edf5");
 }
-function displaySvg(svg){return printMode?svg:screenSvg(svg);}
+function displaySvg(svg){return (printMode||layoutPreview)?svg:screenSvg(svg);}
 function entColor(e){return printColor(e.color||layerOf(e.layer).color);}
 /* レイヤー別スタイル: 図形の個別指定が無ければレイヤー既定を継承 */
 function effLt(e){return e.lt||layerOf(e.layer).lt||"solid";}
@@ -123,7 +311,10 @@ function dimText(e){
   return pre+s;
 }
 var DIM_STYLE_COLORS={demolish:"#f87171",newbuild:"#38bdf8",existing:"#94a3b8",dangerDist:"#fb923c"};
-function dimColor(e){return DIM_STYLE_COLORS[e.dimStyle]||e.color||layerOf(e.layer).color;}
+function dimColor(e){
+  var c=DIM_STYLE_COLORS[e.dimStyle]||e.color||layerOf(e.layer).color;
+  return printColor(c);
+}
 
 function pushUndo(){
   undoStack.push(JSON.stringify(doc));
@@ -132,8 +323,9 @@ function pushUndo(){
   updateUndoBtns();scheduleAutosave();
 }
 function restoreDoc(json){
-  doc=JSON.parse(json);selection=[];draft=null;
+  doc=normalizeLayoutData(JSON.parse(json));selection=[];draft=null;
   loadUnderlayImage();refreshAll();
+  if(typeof buildSpaceTabs==="function")buildSpaceTabs();
 }
 function doUndo(){if(!undoStack.length)return;redoStack.push(JSON.stringify(doc));restoreDoc(undoStack.pop());updateUndoBtns();scheduleAutosave();toast("元に戻しました");}
 function doRedo(){if(!redoStack.length)return;undoStack.push(JSON.stringify(doc));restoreDoc(redoStack.pop());updateUndoBtns();scheduleAutosave();toast("やり直しました");}
@@ -180,7 +372,25 @@ function sampleDoc(){
   E("dim","寸法・文字",[P(18000,0),P(18000,9000),P(20200,4500)],{dimType:"vert",dimStyle:"std",arrow:"filled",arrowSize:320,
     refs:[{id:bld.id,idx:1},{id:bld.id,idx:2},null]});
   E("leader","寸法・文字",[P(3500,6500),P(1200,9800),P(-600,9800)],{text:"中心に墨出し",size:340,arrow:"filled",arrowSize:300});
+  E("centerMark","中心線",[P(3500,6500)],{size:2100,lt:"center",lw:0.25});
+  E("centerLine","中心線",[P(500,6500),P(6500,6500)],{extension:700,lt:"center",lw:0.25});
+  E("table","寸法・文字",[P(7000,3000)],{rows:[["項目","数量"],["カラーコーン","2"],["クレーン","1"]],
+    colW:2400,rowH:650,size:300,header:true});
+  E("text","寸法・文字",[P(7000,900)],{text:"{図面名} {縮尺} {日付}",size:300});
   d.currentLayer="新設";
+  var layout=d.layouts[0];
+  layout.titleSite="川崎市現場（試作）";layout.titleName="解体範囲図";layout.titleNo="C-01";
+  var vp=layout.viewports[0];
+  vp.name="全体平面図";vp.x=20;vp.y=46;vp.w=380;vp.h=224;vp.modelCx=9000;vp.modelCy=4500;vp.scale=50;
+  var detail=defaultLayout("詳細図 A4");
+  detail.paper="A4";detail.orientation="portrait";detail.titleSite=layout.titleSite;
+  detail.titleName="既存タンク詳細図";detail.titleNo="C-02";
+  detail.printStyle.mode="mono";
+  var dvp=detail.viewports[0];
+  dvp.name="タンク詳細";dvp.x=15;dvp.y=42;dvp.w=180;dvp.h=225;
+  dvp.modelCx=3500;dvp.modelCy=6500;dvp.scale=20;
+  dvp.layerVisibility={"中心線":false,"下書き":false};
+  d.layouts.push(detail);
   return d;
 }
 
@@ -200,9 +410,14 @@ function gridStep(){
 }
 function draw(){
   ctx.setTransform(DPR,0,0,DPR,0,0);
+  if(printLayoutOverride||isLayoutSpace()){
+    drawLayout(printLayoutOverride||activeLayout());
+    if(!printMode){drawCrosshair();updateStatus();}
+    return;
+  }
   ctx.fillStyle=printMode?"#ffffff":"#10151d";ctx.fillRect(0,0,CW,CH);
   if(!printMode)drawGrid();
-  drawUnderlay();drawFrame();
+  drawUnderlay();
   doc.entities.forEach(function(e){
     var l=layerOf(e.layer);if(!l.visible)return;
     drawEntity(e,selection.indexOf(e.id)>=0);
@@ -246,38 +461,170 @@ function drawUnderlay(){
   ctx.save();ctx.globalAlpha=u.opacity;
   ctx.drawImage(underlayImg,a.x,a.y,b.x-a.x,b.y-a.y);
   ctx.restore();
-  ctx.strokeStyle="#f59e0b";ctx.setLineDash([6,4]);ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);ctx.setLineDash([]);
+  if(!printMode&&!layoutPreview){
+    ctx.strokeStyle="#f59e0b";ctx.setLineDash([6,4]);ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);ctx.setLineDash([]);
+  }
 }
-function drawFrame(){
-  if(!printMode&&!$("frameOn").checked)return;
-  var sizes={A4:[297,210],A3:[420,297],A2:[594,420]},sz=sizes[$("frameSize").value],sc=+$("frameScale").value;
-  var W=sz[0]*sc,H=sz[1]*sc,m=10*sc;
-  var a=W2S({x:0,y:H}),b=W2S({x:W,y:0});
-  ctx.strokeStyle=printMode?"#111111":"#e8edf5";ctx.lineWidth=printMode?3:1.6;ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);
-  var c=W2S({x:m,y:H-m}),d2=W2S({x:W-m,y:m});
-  ctx.lineWidth=1;ctx.strokeRect(c.x,c.y,d2.x-c.x,d2.y-c.y);
+function paperRectScreen(layout){
+  var paper=paperSize(layout),a=W2S({x:0,y:paper.h}),b=W2S({x:paper.w,y:0});
+  return{x:a.x,y:a.y,w:b.x-a.x,h:b.y-a.y,paper:paper};
+}
+function viewportRectScreen(vp){
+  var a=W2S({x:vp.x,y:vp.y+vp.h}),b=W2S({x:vp.x+vp.w,y:vp.y});
+  return{x:a.x,y:a.y,w:b.x-a.x,h:b.y-a.y};
+}
+function drawLayout(layout){
+  layout=layout||activeLayout();
+  var paper=paperSize(layout);
+  ctx.fillStyle=printMode?"#ffffff":"#0b0f16";ctx.fillRect(0,0,CW,CH);
+  var pr=paperRectScreen(layout);
+  if(!printMode){
+    ctx.save();ctx.shadowColor="rgba(0,0,0,.55)";ctx.shadowBlur=24;ctx.shadowOffsetY=8;
+    ctx.fillStyle="#f8fafc";ctx.fillRect(pr.x,pr.y,pr.w,pr.h);ctx.restore();
+  }else{
+    ctx.fillStyle="#ffffff";ctx.fillRect(pr.x,pr.y,pr.w,pr.h);
+  }
+  ctx.save();ctx.beginPath();ctx.rect(pr.x,pr.y,pr.w,pr.h);ctx.clip();
+  var paperView={cx:view.cx,cy:view.cy,scale:view.scale};
+  layout.viewports.forEach(function(vp){
+    var r=viewportRectScreen(vp);
+    ctx.save();ctx.beginPath();ctx.rect(r.x,r.y,r.w,r.h);ctx.clip();
+    ctx.fillStyle="#ffffff";ctx.fillRect(r.x,r.y,r.w,r.h);
+    var keepView=view,keepPreview=layoutPreview,keepVp=printViewport,keepPaperPx=currentPaperPxPerMm;
+    view=viewportView(vp,paperView);layoutPreview=true;printViewport=vp;
+    currentPaperPxPerMm=paperView.scale;
+    try{
+      drawUnderlay();
+      doc.entities.forEach(function(e){
+        if(!vpLayerVisible(vp,e.layer))return;
+        drawEntity(e,false);
+      });
+    }finally{
+      view=keepView;layoutPreview=keepPreview;printViewport=keepVp;currentPaperPxPerMm=keepPaperPx;
+    }
+    ctx.restore();
+    var selected=!printMode&&layout.activeViewportId===vp.id;
+    ctx.save();
+    ctx.strokeStyle=selected?"#f59e0b":"rgba(71,85,105,.75)";
+    ctx.lineWidth=selected?2.4:1;
+    if(selected)ctx.setLineDash([]);
+    ctx.strokeRect(r.x,r.y,r.w,r.h);
+    if(!printMode){
+      ctx.fillStyle=selected?"rgba(69,48,8,.94)":"rgba(15,23,42,.88)";
+      var label=vp.name+"　1:"+vp.scale+(vp.locked?"　🔒":"");
+      ctx.font="700 12px 'Noto Sans JP',sans-serif";
+      var tw=ctx.measureText(label).width;
+      ctx.fillRect(r.x+5,r.y+5,tw+14,22);
+      ctx.fillStyle=selected?"#fde68a":"#e2e8f0";ctx.fillText(label,r.x+12,r.y+20);
+      if(selected&&!vp.locked){
+        ctx.fillStyle="#f59e0b";ctx.strokeStyle="#0d1117";ctx.lineWidth=1.4;
+        ctx.fillRect(r.x+r.w-9,r.y+r.h-9,18,18);ctx.strokeRect(r.x+r.w-9,r.y+r.h-9,18,18);
+      }
+    }
+    ctx.restore();
+  });
+  if(layout.frame)drawLayoutFrame(layout,paper);
+  ctx.restore();
+  if(!printMode){
+    ctx.strokeStyle="#475569";ctx.lineWidth=1;ctx.strokeRect(pr.x,pr.y,pr.w,pr.h);
+  }
+}
+function drawLayoutFrame(layout,paper){
+  var m=Math.max(0,layout.marginMm||0),px=view.scale;
+  function P(x,y){return W2S({x:x,y:y});}
+  var a=P(m,paper.h-m),b=P(paper.w-m,m);
+  ctx.save();
+  ctx.strokeStyle="#111111";ctx.lineWidth=Math.max(1,0.7*px);
+  ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);
+  ctx.lineWidth=Math.max(0.7,0.35*px);
+  var inset=2.5,a2=P(m+inset,paper.h-m-inset),b2=P(paper.w-m-inset,m+inset);
+  ctx.strokeRect(a2.x,a2.y,b2.x-a2.x,b2.y-a2.y);
   /* 表題欄 */
-  var tw=170*sc,th=42*sc,t0=W2S({x:W-m-tw,y:m+th}),t1=W2S({x:W-m,y:m});
-  ctx.fillStyle=printMode?"#ffffff":"rgba(22,28,38,.92)";ctx.fillRect(t0.x,t0.y,t1.x-t0.x,t1.y-t0.y);
-  ctx.strokeStyle=printMode?"#111111":"#e8edf5";ctx.strokeRect(t0.x,t0.y,t1.x-t0.x,t1.y-t0.y);
-  ctx.beginPath();ctx.moveTo(t0.x,(t0.y+t1.y)/2);ctx.lineTo(t1.x,(t0.y+t1.y)/2);ctx.stroke();
-  ctx.fillStyle=printMode?"#111111":"#e8edf5";ctx.font="700 "+Math.max(11,7*sc*view.scale)+"px 'Noto Sans JP',sans-serif";
-  ctx.fillText($("titleSite").value||"",t0.x+8,t0.y+(t1.y-t0.y)*0.34);
-  ctx.font=Math.max(10,5.5*sc*view.scale)+"px 'Noto Sans JP',sans-serif";
-  var dt=new Date();
-  ctx.fillText(($("titleName").value||"")+"　縮尺 1:"+sc+"　単位 mm　"+dt.getFullYear()+"-"+(dt.getMonth()+1)+"-"+dt.getDate(),
-    t0.x+8,t0.y+(t1.y-t0.y)*0.82);
-  /* 方位・縮尺バー */
-  var n0=W2S({x:W-m-28*sc,y:H-m-10*sc});
-  ctx.strokeStyle=printMode?"#111111":"#e8edf5";ctx.beginPath();ctx.arc(n0.x,n0.y,10*sc*view.scale,0,Math.PI*2);ctx.stroke();
-  ctx.fillStyle=printMode?"#111111":"#e8edf5";ctx.font="700 13px sans-serif";ctx.textAlign="center";
-  ctx.fillText("N",n0.x,n0.y-4*sc*view.scale);ctx.textAlign="left";
-  ctx.beginPath();ctx.moveTo(n0.x,n0.y+7*sc*view.scale);ctx.lineTo(n0.x,n0.y-2*sc*view.scale);ctx.stroke();
+  var tw=Math.min(170,Math.max(95,paper.w*0.42)),th=34;
+  var t0=P(paper.w-m-tw,m+th),t1=P(paper.w-m,m);
+  ctx.fillStyle="#ffffff";ctx.fillRect(t0.x,t0.y,t1.x-t0.x,t1.y-t0.y);
+  ctx.strokeStyle="#111111";ctx.lineWidth=Math.max(0.8,0.45*px);
+  ctx.strokeRect(t0.x,t0.y,t1.x-t0.x,t1.y-t0.y);
+  [0.38,0.68].forEach(function(f){
+    var y=t0.y+(t1.y-t0.y)*f;
+    ctx.beginPath();ctx.moveTo(t0.x,y);ctx.lineTo(t1.x,y);ctx.stroke();
+  });
+  var vx=t0.x+(t1.x-t0.x)*0.68;
+  ctx.beginPath();ctx.moveTo(vx,t0.y+(t1.y-t0.y)*0.68);ctx.lineTo(vx,t1.y);ctx.stroke();
+  ctx.fillStyle="#111111";ctx.textAlign="left";
+  ctx.font="700 "+Math.max(8,5.2*px)+"px 'Noto Sans JP',sans-serif";
+  ctx.fillText(layout.titleSite||"",t0.x+3*px,t0.y+(t1.y-t0.y)*0.27);
+  ctx.font="700 "+Math.max(8,5.8*px)+"px 'Noto Sans JP',sans-serif";
+  ctx.fillText(layout.titleName||"",t0.x+3*px,t0.y+(t1.y-t0.y)*0.59);
+  var scales=Array.from(new Set(layout.viewports.map(function(vp){return "1:"+vp.scale;}))).join(" / ");
+  var dt=new Date(),date=layout.titleDate||
+    (dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0"));
+  ctx.font=Math.max(7,3.8*px)+"px 'Noto Sans JP',sans-serif";
+  ctx.fillText("縮尺 "+scales+"　単位 mm",t0.x+3*px,t0.y+(t1.y-t0.y)*0.89);
+  ctx.fillText((layout.titleNo?layout.titleNo+"　":"")+date,vx+3*px,t0.y+(t1.y-t0.y)*0.89);
+  /* 方位 */
+  var n=P(paper.w-m-14,paper.h-m-14),nr=Math.max(8,8*px);
+  ctx.strokeStyle="#111111";ctx.lineWidth=Math.max(0.8,0.4*px);
+  ctx.beginPath();ctx.arc(n.x,n.y,nr,0,Math.PI*2);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(n.x,n.y+nr*0.65);ctx.lineTo(n.x,n.y-nr*0.45);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(n.x,n.y-nr*0.85);ctx.lineTo(n.x-nr*0.28,n.y-nr*0.35);
+  ctx.lineTo(n.x+nr*0.28,n.y-nr*0.35);ctx.closePath();ctx.fillStyle="#111111";ctx.fill();
+  ctx.font="700 "+Math.max(8,4.5*px)+"px sans-serif";ctx.textAlign="center";
+  ctx.fillText("N",n.x,n.y-nr-3);ctx.textAlign="left";
+  /* 縮尺バー（先頭VP基準） */
+  var vp=layout.viewports[0];
+  if(vp){
+    var modelLen=vp.scale>=500?50000:vp.scale>=200?20000:vp.scale>=100?10000:5000;
+    var barMm=modelLen/vp.scale,seg=5,segMm=barMm/seg;
+    var bx=m+8,by=m+8,s0=P(bx,by);
+    ctx.font=Math.max(7,3.4*px)+"px 'Noto Sans JP',sans-serif";ctx.fillStyle="#111111";
+    for(var i=0;i<seg;i++){
+      var q0=P(bx+segMm*i,by),q1=P(bx+segMm*(i+1),by+2.2);
+      if(i%2===0)ctx.fillRect(q0.x,q1.y,q1.x-q0.x,q0.y-q1.y);
+      else{ctx.strokeStyle="#111111";ctx.strokeRect(q0.x,q1.y,q1.x-q0.x,q0.y-q1.y);}
+    }
+    ctx.fillText("0",s0.x-2,s0.y+11);
+    ctx.fillText(Engine.fmt(modelLen)+" mm（1:"+vp.scale+"）",s0.x+barMm*px-34,s0.y+11);
+  }
+  ctx.restore();
+}
+function fitLayoutView(layout){
+  layout=layout||activeLayout();
+  var paper=paperSize(layout);
+  view={cx:paper.w/2,cy:paper.h/2,
+    scale:Math.min(CW/(paper.w*1.08),CH/(paper.h*1.08))};
+  draw();
+}
+function switchSpace(space,layoutId,fit){
+  normalizeLayoutData(doc);
+  var oldSpace=isLayoutSpace()?"layout":"model";
+  savedSpaceViews[oldSpace]={cx:view.cx,cy:view.cy,scale:view.scale};
+  if(layoutId)doc.activeLayoutId=layoutId;
+  doc.activeSpace=space==="layout"?"layout":"model";
+  selection=[];draft=null;dragState=null;hoverSnap=null;hoverGuide=null;
+  var saved=savedSpaceViews[doc.activeSpace];
+  if(saved&&!fit)view={cx:saved.cx,cy:saved.cy,scale:saved.scale};
+  if(doc.activeSpace==="layout"){
+    if(!saved||fit)fitLayoutView(activeLayout());
+    if(typeof setTool==="function")setTool("select");
+    var hint=$("hint");
+    if(hint)hint.innerHTML="<b>レイアウト図</b>：用紙・図面枠・表題欄・ビューポートを編集します。VPをドラッグで移動、右下グリップで拡縮。作図はモデル図へ戻ってください。";
+  }else{
+    if(!saved||fit){
+      if(typeof zoomFit==="function")zoomFit();else draw();
+    }else draw();
+    if(typeof setTool==="function")setTool(tool||"select");
+  }
+  if(typeof buildSpaceTabs==="function")buildSpaceTabs();
+  if(typeof refreshLayoutUI==="function")refreshLayoutUI();
+  scheduleAutosave();draw();
 }
 function setStroke(e,selected){
   ctx.strokeStyle=selected?"#38bdf8":entColor(e);
   ctx.fillStyle=selected?"#38bdf8":entColor(e);
-  ctx.lineWidth=Math.max(1,effLw(e)*2.2*(selected?1.5:1));
+  ctx.lineWidth=(printMode||layoutPreview)&&currentPaperPxPerMm?
+    Math.max(0.55,effPrintLw(e)*currentPaperPxPerMm*(selected?1.5:1)):
+    Math.max(1,effLw(e)*2.2*(selected?1.5:1));
   var pat=ltDef(effLt(e))[2];
   if(pat&&pat.length)ctx.setLineDash(pat.map(function(v){return v*view.scale;}));
   else ctx.setLineDash([]);
@@ -325,18 +672,112 @@ function drawSpecialLine(e,selected){
   });
   ctx.setLineDash([]);
 }
+function resolveFields(text){
+  if(text===null||text===undefined)return"";
+  var layout=null,vp=null;
+  try{layout=printLayoutOverride||activeLayout();vp=printViewport||activeViewport(layout);}catch(err){}
+  var now=new Date();
+  var date=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+String(now.getDate()).padStart(2,"0");
+  var bounds=modelBounds();
+  var values={
+    "図面名":doc.name||"","現場名":layout?layout.titleSite:"","表題":layout?layout.titleName:"",
+    "図面番号":layout?layout.titleNo:"","レイアウト名":layout?layout.name:"",
+    "用紙":layout?layout.paper+(layout.orientation==="portrait"?"縦":"横"):"",
+    "縮尺":vp?"1:"+vp.scale:"","日付":date,"図形数":String(doc.entities.length),
+    "レイヤー":doc.currentLayer||"","幅":Engine.fmt(bounds.maxx-bounds.minx),
+    "高さ":Engine.fmt(bounds.maxy-bounds.miny),
+    "drawing":doc.name||"","layout":layout?layout.name:"","scale":vp?"1:"+vp.scale:"",
+    "date":date,"count":String(doc.entities.length)
+  };
+  return String(text).replace(/\{([^{}]+)\}/g,function(all,key){
+    key=key.trim();
+    return Object.prototype.hasOwnProperty.call(values,key)?values[key]:all;
+  });
+}
+function drawCenterMark(e,selected){
+  var c=W2S(e.pts[0]),size=(e.size||900)*view.scale,gap=Math.min(8,size*0.18);
+  ctx.strokeStyle=selected?"#38bdf8":entColor(e);ctx.lineWidth=Math.max(1,effLw(e)*2);
+  ctx.setLineDash([]);
+  [[-size,0,-gap,0],[gap,0,size,0],[0,-size,0,-gap],[0,gap,0,size]].forEach(function(q){
+    ctx.beginPath();ctx.moveTo(c.x+q[0],c.y+q[1]);ctx.lineTo(c.x+q[2],c.y+q[3]);ctx.stroke();
+  });
+  ctx.beginPath();ctx.arc(c.x,c.y,Math.max(2,gap*0.45),0,Math.PI*2);ctx.stroke();
+}
+function drawCenterLine(e,selected){
+  var a=e.pts[0],b=e.pts[1],ang=Engine.angleOf(a,b),ext=e.extension||600;
+  var aa={x:a.x-Math.cos(ang)*ext,y:a.y-Math.sin(ang)*ext};
+  var bb={x:b.x+Math.cos(ang)*ext,y:b.y+Math.sin(ang)*ext};
+  var copy=Object.assign({},e,{pts:[aa,bb],lt:"center"});
+  setStroke(copy,selected);pathPts(copy.pts,false);ctx.stroke();ctx.setLineDash([]);
+  [a,b].forEach(function(pt){var s=W2S(pt);ctx.fillRect(s.x-2,s.y-2,4,4);});
+}
+function tableRows(e){
+  return Array.isArray(e.rows)&&e.rows.length?e.rows:[["項目","数量"],["",""]];
+}
+function tableColWidths(e){
+  var cols=Math.max.apply(null,tableRows(e).map(function(r){return r.length;}));
+  var widths=[];
+  for(var i=0;i<cols;i++)widths.push((e.colWidths&&e.colWidths[i])||e.colW||2400);
+  return widths;
+}
+function drawTable(e,selected){
+  var rows=tableRows(e),widths=tableColWidths(e),rowH=e.rowH||700;
+  var origin=e.pts[0],totalW=widths.reduce(function(a,b){return a+b;},0),totalH=rowH*rows.length;
+  var a=W2S(origin),b=W2S({x:origin.x+totalW,y:origin.y-totalH});
+  var col=selected?"#38bdf8":entColor(e);
+  ctx.save();
+  ctx.fillStyle=(printMode||layoutPreview)?"#ffffff":"rgba(22,28,38,.92)";
+  ctx.fillRect(a.x,a.y,b.x-a.x,b.y-a.y);
+  if(e.header!==false&&rows.length){
+    ctx.fillStyle=(printMode||layoutPreview)?"#e2e8f0":"rgba(56,189,248,.22)";
+    ctx.fillRect(a.x,a.y,b.x-a.x,rowH*view.scale);
+  }
+  ctx.strokeStyle=col;ctx.lineWidth=selected?2:Math.max(1,effLw(e)*2);ctx.setLineDash([]);
+  ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);
+  var x=origin.x;
+  widths.forEach(function(w,i){
+    if(i>0){var sx=W2S({x:x,y:origin.y}).x;
+      ctx.beginPath();ctx.moveTo(sx,a.y);ctx.lineTo(sx,b.y);ctx.stroke();}
+    x+=w;
+  });
+  for(var r=1;r<rows.length;r++){
+    var sy=W2S({x:origin.x,y:origin.y-rowH*r}).y;
+    ctx.beginPath();ctx.moveTo(a.x,sy);ctx.lineTo(b.x,sy);ctx.stroke();
+  }
+  var fs=Math.max(9,(e.size||300)*view.scale);
+  ctx.font=(e.header===false?"":"700 ")+fs+"px 'Noto Sans JP',sans-serif";
+  ctx.fillStyle=col;ctx.textBaseline="middle";
+  rows.forEach(function(row,r){
+    var cx=origin.x;
+    row.forEach(function(cell,c){
+      var w=widths[c]||2400,s=W2S({x:cx+120,y:origin.y-rowH*(r+0.5)});
+      ctx.save();ctx.beginPath();
+      var cellA=W2S({x:cx,y:origin.y-rowH*r}),cellB=W2S({x:cx+w,y:origin.y-rowH*(r+1)});
+      ctx.rect(cellA.x,cellA.y,cellB.x-cellA.x,cellB.y-cellA.y);ctx.clip();
+      ctx.font=((r===0&&e.header!==false)?"700 ":"")+fs+"px 'Noto Sans JP',sans-serif";
+      ctx.fillText(resolveFields(cell),s.x,s.y);
+      ctx.restore();
+      cx+=w;
+    });
+  });
+  ctx.textBaseline="alphabetic";
+  ctx.restore();
+}
 function drawEntity(e,selected){
   ctx.save();
   if(e.type==="dim"){drawDim(e,selected);ctx.restore();return;}
   if(e.type==="hatch"){drawHatch(e,selected);ctx.restore();return;}
   if(e.type==="block"){drawBlock(e,selected);ctx.restore();return;}
+  if(e.type==="centerMark"){drawCenterMark(e,selected);ctx.restore();return;}
+  if(e.type==="centerLine"){drawCenterLine(e,selected);ctx.restore();return;}
+  if(e.type==="table"){drawTable(e,selected);ctx.restore();return;}
   if(e.type==="text"){
     var s=W2S(e.pts[0]),fs=Math.max(9,(e.size||300)*view.scale);
     ctx.fillStyle=selected?"#38bdf8":entColor(e);
     ctx.font="700 "+fs+"px 'Noto Sans JP',sans-serif";
-    ctx.fillText(e.text||"",s.x,s.y);
+    ctx.fillText(resolveFields(e.text||""),s.x,s.y);
     if(selected){ctx.strokeStyle="#38bdf8";ctx.setLineDash([4,3]);
-      ctx.strokeRect(s.x-3,s.y-fs,(e.text||"").length*fs*0.62+6,fs+8);ctx.setLineDash([]);}
+      ctx.strokeRect(s.x-3,s.y-fs,resolveFields(e.text||"").length*fs*0.62+6,fs+8);ctx.setLineDash([]);}
     ctx.restore();return;
   }
   if(e.type==="leader"){
@@ -344,10 +785,10 @@ function drawEntity(e,selected){
     drawArrow(e.pts[0],Engine.angleOf(e.pts[1],e.pts[0]),e.arrow||"filled",e.arrowSize||300,selected?"#38bdf8":entColor(e));
     var ls=W2S(e.pts[2]),lfs=Math.max(9,(e.size||300)*view.scale);
     ctx.fillStyle=selected?"#38bdf8":entColor(e);ctx.font="700 "+lfs+"px 'Noto Sans JP',sans-serif";
-    if(e.pts[2].x<e.pts[1].x){ctx.textAlign="right";ctx.fillText(e.text||"",ls.x-6,ls.y);ctx.textAlign="left";}
-    else ctx.fillText(e.text||"",ls.x+6,ls.y);
+    if(e.pts[2].x<e.pts[1].x){ctx.textAlign="right";ctx.fillText(resolveFields(e.text||""),ls.x-6,ls.y);ctx.textAlign="left";}
+    else ctx.fillText(resolveFields(e.text||""),ls.x+6,ls.y);
     if(selected){ctx.strokeStyle="#f59e0b";ctx.setLineDash([4,3]);
-      var tw2=ctx.measureText(e.text||"").width;
+      var tw2=ctx.measureText(resolveFields(e.text||"")).width;
       ctx.strokeRect(e.pts[2].x<e.pts[1].x?ls.x-tw2-10:ls.x+2,ls.y-lfs,tw2+8,lfs+8);ctx.setLineDash([]);}
     ctx.restore();return;
   }
@@ -456,9 +897,11 @@ function drawBlock(e,selected){
   var stamp=stampDef(e.blockId);
   var rot=(e.rot||0)*Math.PI/180;
   ctx.save();ctx.translate(s.x,s.y);ctx.rotate(-rot);
+  var flipX=e.flipX?-1:1,flipY=e.flipY?-1:1;
+  if(flipX<0||flipY<0)ctx.scale(flipX,flipY);
   if(stamp){
     var W=sz.w*view.scale,H=sz.h*view.scale;
-    var cacheKey=stamp.id+(printMode?"|print":"|screen");
+    var cacheKey=stamp.id+((printMode||layoutPreview)?"|print":"|screen");
     var img=stampImgCache[cacheKey];
     if(!img){
       img=new Image();stampImgCache[cacheKey]=img;
@@ -466,12 +909,17 @@ function drawBlock(e,selected){
       img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(displaySvg(stamp.svg));
     }
     if(img.complete&&img.naturalWidth){
+      var psMode=(printMode||layoutPreview)?printStyleFor(printLayoutOverride||activeLayout()).mode:"color";
+      if(psMode==="mono"&&ctx.filter!==undefined)ctx.filter="grayscale(1) contrast(1.25)";
+      else if(psMode==="gray"&&ctx.filter!==undefined)ctx.filter="grayscale(1)";
       ctx.drawImage(img,-W/2,-H/2,W,H); /* 絵柄だけ表示（後ろの四角なし）・縦横個別拡縮 */
+      if(ctx.filter!==undefined)ctx.filter="none";
     }
     if(!stamp.hideName){
       ctx.font="700 "+Math.max(10,Math.min(15,W*0.09))+"px 'Noto Sans JP',sans-serif";
-      ctx.textAlign="center";ctx.fillStyle=printMode?"#111111":col;
-      ctx.fillText(stamp.name,0,H/2+14);ctx.textAlign="left";
+      ctx.textAlign="center";ctx.fillStyle=(printMode||layoutPreview)?printStyleColor("#111111",printLayoutOverride||activeLayout()):col;
+      ctx.save();ctx.scale(flipX,flipY);ctx.fillText(stamp.name,0,flipY*(H/2+14));ctx.restore();
+      ctx.textAlign="left";
     }
     if(selected){ctx.strokeStyle="#38bdf8";ctx.setLineDash([4,3]);ctx.strokeRect(-W/2-4,-H/2-4,W+8,H+8);ctx.setLineDash([]);}
     ctx.restore();return;
@@ -481,9 +929,11 @@ function drawBlock(e,selected){
   if(custom){
     var ux=Math.cos(rot),uy=Math.sin(rot),vx=-Math.sin(rot),vy=Math.cos(rot);
     custom.entities.forEach(function(ce){
+      if(ce.state&&e.visibilityState&&ce.state!==e.visibilityState)return;
+      if(ce.state&&!e.visibilityState&&ce.state!=="標準")return;
       var moved=Engine.clone(ce);
       moved.pts=ce.pts.map(function(q){
-        var lx=q.x*sc.x,ly=q.y*sc.y;
+        var lx=q.x*sc.x*flipX,ly=q.y*sc.y*flipY;
         return{x:e.pts[0].x+ux*lx+vx*ly,y:e.pts[0].y+uy*lx+vy*ly};});
       if(moved.r)moved.r*=Math.sqrt(sc.x*sc.y);
       if(moved.size)moved.size*=Math.sqrt(sc.x*sc.y);
@@ -500,7 +950,7 @@ function drawBlock(e,selected){
     ctx.restore();
     ctx.font="700 "+Math.max(10,Math.min(15,Math.max(rX,rY)*0.42))+"px 'Noto Sans JP',sans-serif";
     ctx.textAlign="center";ctx.textBaseline="alphabetic";
-    ctx.fillText(name,0,rY+11);
+    ctx.save();ctx.scale(flipX,flipY);ctx.fillText(name,0,flipY*(rY+11));ctx.restore();
     ctx.textAlign="left";
   }
   if(selected){ctx.strokeStyle="#38bdf8";ctx.setLineDash([4,3]);
@@ -519,7 +969,8 @@ function drawDim(e,selected){
   function textAt(world,txt,align){
     var s=W2S(world);ctx.textAlign=align||"center";
     var w=ctx.measureText(txt).width;
-    ctx.fillStyle="rgba(16,21,29,.85)";ctx.fillRect(s.x-w/2-4,s.y-fs*0.85,w+8,fs*1.15);
+    ctx.fillStyle=(printMode||layoutPreview)?"rgba(255,255,255,.88)":"rgba(16,21,29,.85)";
+    ctx.fillRect(s.x-w/2-4,s.y-fs*0.85,w+8,fs*1.15);
     if(e.dimStyle==="boxed"){ctx.strokeStyle=col;ctx.strokeRect(s.x-w/2-6,s.y-fs*0.95,w+12,fs*1.35);}
     ctx.fillStyle=col;ctx.fillText(txt,s.x,s.y);
     ctx.textAlign="left";
@@ -785,5 +1236,6 @@ function updateStatus(){
   $("stSnap").textContent=hoverSnap?(SNAP_LABELS[hoverSnap.type]||hoverSnap.type):(hoverGuide?hoverGuide.kind+"ガイド":"—");
   $("stZoom").textContent=view.scale>=1?view.scale.toFixed(2)+" px/mm":(1/view.scale).toFixed(0)+" mm/px";
   $("stCount").textContent=doc.entities.length;
+  var sp=$("stSpace");if(sp)sp.textContent=isLayoutSpace()?("レイアウト："+activeLayout().name):"モデル図";
   $("stSel").textContent=selection.length;
 }

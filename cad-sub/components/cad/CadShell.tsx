@@ -24,7 +24,8 @@ export default function CadShell() {
             <span className="menuPanel" id="menuOut">
               <button id="btnDxfOut">DXF書出</button>
               <button id="btnSvgOut">SVG書出（ベクター）</button>
-              <button id="btnPdfOut">PDF出力</button>
+              <button id="btnPdfOut">PDF出力（現在のレイアウト）</button>
+              <button id="btnPdfAllOut">PDF出力（全レイアウト）</button>
               <button id="btnPng">PNG書出</button>
               <button id="btnJpg">JPG書出（白地）</button>
               <button id="btnCsv2">数量CSV書出</button>
@@ -53,6 +54,7 @@ export default function CadShell() {
           <input type="file" id="fileSvg" accept=".svg,image/svg+xml" hidden />
           <input type="file" id="fileCsv" accept=".csv,text/csv" hidden />
         </header>
+        <div id="spacebar" aria-label="モデル・レイアウト切替"></div>
 
         <div id="main">
           <nav id="tools" aria-label="作図・編集ツール"></nav>
@@ -162,15 +164,96 @@ export default function CadShell() {
                 <button id="btnUnderDel">下絵を外す</button>
               </div>
               <p className="note">実寸合わせは「幅 mm」で行います（例：A3図面の実幅が20,000mmなら20000）。PDFベクター取り込み・アンダーレイ参照管理は組み込み段階で追加予定。</p>
-              <h3>印刷レイアウト</h3>
+              <h3>モデル／レイアウト</h3>
+              <div className="kv" id="layoutSummaryLayer">レイアウト読込中…</div>
+              <button id="btnOpenLayoutTab">レイアウト設定を開く</button>
+              <p className="note">作図は<b>モデル図</b>、用紙・図面枠・表題欄・ビューポート・印刷スタイルは<b>レイアウト図</b>で管理します。下部のタブで切り替えます。PDFはレイアウト基準です。</p>
+            </div>
+
+
+            <div className="tabpage" data-page="layout">
+              <h3>レイアウト（複数可）</h3>
+              <select id="layoutSelect" aria-label="レイアウト選択"></select>
               <div className="row">
-                <label className="chk"><input type="checkbox" id="frameOn" />図面枠・表題欄</label>
-                <select id="frameSize"><option value="A3">A3 横</option><option value="A4">A4 横</option><option value="A2">A2 横</option></select>
-                <select id="frameScale" defaultValue="100"><option value="50">1:50</option><option value="100">1:100</option><option value="200">1:200</option><option value="500">1:500</option></select>
+                <input type="text" id="layoutName" aria-label="レイアウト名" />
+                <button id="btnLayoutAdd" className="fix">追加</button>
               </div>
-              <input type="text" id="titleSite" defaultValue="川崎市現場（試作）" aria-label="現場名" />
-              <input type="text" id="titleName" defaultValue="解体範囲図" aria-label="図面名" />
-              <p className="note">枠は原点基準に表示。PDF出力はこの用紙・縮尺・表題欄で、300dpi・白地で書き出します（100%印刷で縮尺どおり）。</p>
+              <div className="grid2">
+                <button id="btnLayoutDup">複製</button>
+                <button id="btnLayoutDel">削除</button>
+                <button id="btnGoModel">モデル図へ</button>
+                <button id="btnGoLayout">このレイアウト表示</button>
+              </div>
+              <h3>用紙・図面枠・表題欄</h3>
+              <div className="grid2">
+                <label className="note">用紙
+                  <select id="frameSize">
+                    <option value="A4">A4</option><option value="A3">A3</option><option value="A2">A2</option>
+                    <option value="A1">A1</option><option value="A0">A0</option>
+                  </select></label>
+                <label className="note">向き
+                  <select id="layoutOrientation">
+                    <option value="landscape">横</option><option value="portrait">縦</option>
+                  </select></label>
+                <label className="note">余白 mm<input type="number" id="layoutMargin" min="0" max="50" step="1" /></label>
+                <label className="chk"><input type="checkbox" id="frameOn" />図面枠・表題欄</label>
+              </div>
+              <label className="note">現場名<input type="text" id="titleSite" /></label>
+              <label className="note">図面名<input type="text" id="titleName" /></label>
+              <div className="grid2">
+                <label className="note">図面番号<input type="text" id="titleNo" /></label>
+                <label className="note">日付<input type="text" id="titleDate" placeholder="空欄=出力日" /></label>
+              </div>
+              <h3>印刷スタイル（色→線幅・白黒）</h3>
+              <div className="grid2">
+                <label className="note">方式
+                  <select id="printStyleMode">
+                    <option value="color">カラー（明色は黒へ）</option>
+                    <option value="mono">白黒（全て黒）</option>
+                    <option value="gray">グレースケール</option>
+                  </select></label>
+                <label className="note">線幅倍率<input type="number" id="printLwScale" min="0.25" max="4" step="0.25" /></label>
+              </div>
+              <div id="printColorRules"></div>
+              <p className="note">色ルールは図形色ごとに印刷色と線幅を指定します。線幅を「既定」にすると図形／レイヤーの線幅×倍率です。白黒・グレーではスタンプ画像も白黒／グレー化します。</p>
+              <h3>ビューポート</h3>
+              <select id="viewportSelect" aria-label="ビューポート選択"></select>
+              <div className="grid2">
+                <button id="btnViewportAdd">全体VP追加</button>
+                <button id="btnViewportDetail">詳細VP追加</button>
+                <button id="btnViewportDup">VP複製</button>
+                <button id="btnViewportDel">VP削除</button>
+              </div>
+              <label className="note">VP名<input type="text" id="vpName" /></label>
+              <div className="grid2">
+                <label className="note">左下 X（用紙mm）<input type="number" id="vpX" step="1" /></label>
+                <label className="note">左下 Y（用紙mm）<input type="number" id="vpY" step="1" /></label>
+                <label className="note">幅（用紙mm）<input type="number" id="vpW" min="10" step="1" /></label>
+                <label className="note">高さ（用紙mm）<input type="number" id="vpH" min="10" step="1" /></label>
+                <label className="note">モデル中心 X mm<input type="number" id="vpModelCx" step="100" /></label>
+                <label className="note">モデル中心 Y mm<input type="number" id="vpModelCy" step="100" /></label>
+                <label className="note">縮尺 1:
+                  <select id="frameScale">
+                    <option value="10">1:10</option><option value="20">1:20</option><option value="30">1:30</option>
+                    <option value="50">1:50</option><option value="75">1:75</option><option value="100">1:100</option>
+                    <option value="150">1:150</option><option value="200">1:200</option><option value="300">1:300</option>
+                    <option value="500">1:500</option><option value="1000">1:1000</option>
+                  </select></label>
+                <label className="chk"><input type="checkbox" id="vpLocked" />VP位置・大きさ固定</label>
+              </div>
+              <div className="grid2">
+                <button id="btnViewportFitModel">モデル全体を合わせる</button>
+                <button id="btnViewportCenter">用紙中央へ</button>
+              </div>
+              <h3>このVPのレイヤー表示状態</h3>
+              <div id="vpLayerList" style={{ display: "flex", flexDirection: "column", gap: 6 }}></div>
+              <p className="note">レイアウト図ではVPをクリックで選択、ドラッグで移動、右下グリップで拡縮できます（固定時は不可）。モデル図形の作図・編集はモデル図で行います。</p>
+              <h3>PDF出力（レイアウト基準）</h3>
+              <div className="grid2">
+                <button id="btnPdfLayout">現在のレイアウト</button>
+                <button id="btnPdfAllLayout">全レイアウト（複数ページ）</button>
+              </div>
+              <p className="note">用紙実寸・300dpi・白地。100%印刷でVP縮尺どおりです。</p>
             </div>
 
             <div className="tabpage" data-page="style">
@@ -278,6 +361,133 @@ export default function CadShell() {
               <p className="note">左→右ドラッグ＝<b>窓選択</b>（完全内包・青）、右→左＝<b>交差選択</b>（触れた図形・緑）。選択図形の□グリップをドラッグで頂点編集。スタンプ／ブロックは橙グリップ8方向で拡縮（Shiftで縦横比固定の入/切）。ホイール／ピンチで画面拡大縮小、Space＋ドラッグ・中ボタン・「画面移動」でパン。右クリック／Escで確定・取消、Enterで連続線を確定、Cで閉じる。</p>
             </div>
 
+            <div className="tabpage" data-page="advanced">
+              <h3>配列（矩形・円形・パス）</h3>
+              <p className="note">先に図形を選択。パス配列はパス図形を選んでから対象を選択してください。</p>
+              <div className="grid2">
+                <label className="note">方式<select id="advArrayMode">
+                  <option value="rect">矩形配列</option><option value="polar">円形配列</option>
+                  <option value="path">パス配列</option></select></label>
+                <label className="note">個数<input type="number" id="advArrayCount" defaultValue="6" min="2" max="200" /></label>
+                <label className="note">列数（矩形）<input type="number" id="advArrayCols" defaultValue="3" min="1" max="50" /></label>
+                <label className="note">間隔X mm<input type="number" id="advArrayDx" defaultValue="2000" step="100" /></label>
+                <label className="note">間隔Y mm<input type="number" id="advArrayDy" defaultValue="2000" step="100" /></label>
+                <label className="note">全角度°（円形）<input type="number" id="advArrayAngle" defaultValue="360" step="15" /></label>
+                <label className="note">中心X mm<input type="number" id="advArrayCx" defaultValue="0" step="100" /></label>
+                <label className="note">中心Y mm<input type="number" id="advArrayCy" defaultValue="0" step="100" /></label>
+              </div>
+              <label className="note"><input type="checkbox" id="advArrayUseSelCenter" defaultChecked /> 円形の中心は選択範囲の中心</label>
+              <label className="note"><input type="checkbox" id="advArrayRotate" defaultChecked /> 円形・パスで向きを回転</label>
+              <label className="note">パス図形<select id="advArrayPath"></select></label>
+              <div className="row"><button id="advArrayRun">配列を実行</button></div>
+
+              <h3>中心マーク・中心線</h3>
+              <div className="grid2">
+                <label className="note">マーク大きさ mm<input type="number" id="advCenterSize" defaultValue="900" min="50" step="50" /></label>
+                <label className="note">中心線の伸ばし mm<input type="number" id="advCenterExt" defaultValue="600" min="0" step="50" /></label>
+              </div>
+              <div className="row">
+                <button data-adv-tool="centerMark">中心マーク CM</button>
+                <button data-adv-tool="centerLine">中心線 CL</button>
+              </div>
+
+              <h3>表・Excel読み込み・データリンク</h3>
+              <p className="note">.xlsx / .csv / .tsv を表として配置できます。読み込んだ表はデータリンクとして記録され、同じファイルや貼り付けで更新できます（Excel本体の自動監視はブラウザ制限のため手動更新）。</p>
+              <div className="grid2">
+                <label className="note">リンク名<input id="advLinkName" placeholder="数量表" /></label>
+                <label className="note">シート名（空欄=先頭）<input id="advSheetName" placeholder="Sheet1" /></label>
+                <label className="note">列幅 mm<input type="number" id="advTableColW" defaultValue="2400" min="300" step="100" /></label>
+                <label className="note">行高 mm<input type="number" id="advTableRowH" defaultValue="700" min="200" step="50" /></label>
+              </div>
+              <label className="note"><input type="checkbox" id="advTableHeader" defaultChecked /> 1行目を見出しにする</label>
+              <label className="note">セル内容（タブ／カンマ区切り、Excelから貼り付け可）
+                <textarea id="advTableCells" rows={5} defaultValue={"項目\t数量\nカラーコーン\t2\nクレーン\t1"} /></label>
+              <div className="row">
+                <button data-adv-tool="tableTool">表を配置 TB</button>
+                <button id="advTableApply">選択中の表へ反映</button>
+                <button id="advTableCsv">選択中の表をCSV書出</button>
+              </div>
+              <div className="row">
+                <button id="advExcelOpen">Excel/CSVを読み込んで配置</button>
+                <button id="advLinkUpdateFile">選択リンクをファイルで更新</button>
+                <button id="advLinkUpdatePaste">選択リンクを貼り付けで更新</button>
+              </div>
+              <input type="file" id="advExcelFile" accept=".xlsx,.csv,.tsv,.txt" hidden />
+              <div id="advLinkList" className="kv">データリンクなし</div>
+
+              <h3>データ書き出し</h3>
+              <div className="grid2">
+                <label className="note">範囲<select id="advExtractScope">
+                  <option value="all">全図形</option><option value="selection">選択図形</option>
+                  <option value="visible">表示中レイヤー</option></select></label>
+                <label className="note">集計<select id="advExtractGroup">
+                  <option value="typeLayer">種類×レイヤー</option><option value="block">ブロック個数</option>
+                  <option value="entity">図形1件ずつ</option></select></label>
+              </div>
+              <div className="row">
+                <button id="advExtractCsv">CSV書き出し</button>
+                <button id="advExtractJson">JSON書き出し</button>
+                <button id="advExtractTable">表として配置</button>
+              </div>
+              <div id="advExtractInfo" className="kv">—</div>
+
+              <h3>ダイナミックブロック（土台）</h3>
+              <p className="note">選択図形から、幅・高さ・角度・反転・表示状態を後から変えられるブロック定義を作ります。表示状態は定義内図形の state と照合します。</p>
+              <label className="note">定義名<input id="advDynName" placeholder="可変ゲート" /></label>
+              <div className="row"><button id="advDynCreate">選択からダイナミック定義を作成</button></div>
+              <div className="grid2">
+                <label className="note">幅 mm<input type="number" id="advDynW" step="50" /></label>
+                <label className="note">高さ mm<input type="number" id="advDynH" step="50" /></label>
+                <label className="note">角度°<input type="number" id="advDynRot" step="15" /></label>
+                <label className="note">表示状態<input id="advDynState" placeholder="標準" /></label>
+              </div>
+              <label className="note"><input type="checkbox" id="advDynFlipX" /> 左右反転</label>
+              <label className="note"><input type="checkbox" id="advDynFlipY" /> 上下反転</label>
+              <div className="row"><button id="advDynApply">選択ブロックへ反映</button></div>
+
+              <h3>フィールド（自動更新文字）</h3>
+              <label className="note">項目<select id="advFieldToken">
+                <option value="{図面名}">図面名</option><option value="{現場名}">現場名</option>
+                <option value="{表題}">表題</option><option value="{図面番号}">図面番号</option>
+                <option value="{レイアウト名}">レイアウト名</option><option value="{用紙}">用紙</option>
+                <option value="{縮尺}">縮尺</option><option value="{日付}">日付</option>
+                <option value="{図形数}">図形数</option><option value="{幅}">モデル幅</option>
+                <option value="{高さ}">モデル高さ</option>
+              </select></label>
+              <div className="row">
+                <button id="advFieldInsert">文字入力へ挿入</button>
+                <button id="advFieldApply">選択文字へ追加</button>
+              </div>
+              <div id="advFieldPreview" className="kv">—</div>
+
+              <h3>パラメトリック拘束（土台）</h3>
+              <p className="note">2図形を選択して追加。水平・垂直・一致・距離・平行・直交・等長に対応し、「拘束を解く」で反復調整します。</p>
+              <div className="grid2">
+                <label className="note">種類<select id="advConstraintType">
+                  <option value="horizontal">水平</option><option value="vertical">垂直</option>
+                  <option value="coincident">一致</option><option value="distance">距離</option>
+                  <option value="parallel">平行</option><option value="perpendicular">直交</option>
+                  <option value="equal">等長</option></select></label>
+                <label className="note">距離 mm<input type="number" id="advConstraintDist" defaultValue="1000" step="50" /></label>
+              </div>
+              <label className="note"><input type="checkbox" id="advConstraintAuto" /> 編集後に自動で解く</label>
+              <div className="row">
+                <button id="advConstraintAdd">選択2図形へ追加</button>
+                <button id="advConstraintSolve">拘束を解く</button>
+              </div>
+              <div id="advConstraintList" className="kv">拘束なし</div>
+
+              <h3>パージ</h3>
+              <p className="note">未使用のオリジナル／ダイナミックブロック定義、空レイヤー、切れた拘束・データリンクを整理します。</p>
+              <div className="row"><button id="advPurge">パージを実行</button></div>
+              <div id="advPurgeInfo" className="kv">—</div>
+
+              <h3>名前付きビュー</h3>
+              <label className="note">ビュー名<input id="advViewName" placeholder="全体平面" /></label>
+              <div className="row"><button id="advViewSave">現在の表示を保存</button></div>
+              <div id="advViewList" className="kv">ビューなし</div>
+            </div>
+
             <div className="tabpage" data-page="test">
               <h3>描画エンジン自己テスト</h3>
               <div className="row"><button id="btnRetest">テスト再実行</button></div>
@@ -290,6 +500,7 @@ export default function CadShell() {
         <footer id="bottom">
           <div id="cmdWrap"><span>コマンド:</span><input type="text" id="cmd" placeholder="L 線 / PL 連続線 / C 円 / REC 矩形 / DIM 寸法 / E 削除 / 座標 1000,2000 / 相対 @500,0 / 長さ 1820" /></div>
           <div id="status">
+            <span><b id="stSpace">モデル図</b></span>
             <span>X <b id="stX">0</b> Y <b id="stY">0</b> mm</span>
             <span>スナップ <b id="stSnap">—</b></span>
             <span>倍率 <b id="stZoom">—</b></span>

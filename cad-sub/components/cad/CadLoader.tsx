@@ -28,6 +28,7 @@ const SCRIPTS = [
   "/cad-assets/02-state-render.js",
   "/cad-assets/03-operations.js",
   "/cad-assets/04-panels-io-selftest.js",
+  "/cad-assets/05-advanced.js",
 ];
 
 function loadScript(src: string): Promise<void> {
