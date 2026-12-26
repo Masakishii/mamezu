@@ -18,6 +18,10 @@ import {
   type PaperSetting,
   type ScheduleTask,
   type ShapeType,
+  type DateFormatId,
+  type DateStampShape,
+  type StickyColorId,
+  type StickyShape,
   type StampEl,
 } from "@/lib/types";
 import ScheduleView, { ensureNetwork, type SchedSubtab } from "./ScheduleView";
@@ -79,6 +83,7 @@ import { fromPcSheets, toPcSheets, toPcSheetsWithReport, type ConvertReport } fr
 import { exportPdf } from "@/lib/pdf";
 import { buildPreset, type PresetDef } from "@/lib/presets";
 import { borderDash, evaluateTableCell, isMergeCovered, mergeAt, ratioSpans, tableBorderSegments } from "@/lib/table";
+import { DATE_FORMATS, STAMP_SHAPES, STICKY_PRESETS, STICKY_SHAPES, datestampLayout, datestampPaths, elDateText, fitFontSize, stickyFoldPath, stickyPath, stickyPreset } from "@/lib/stickyDate";
 import { loadDocs, loadFavs, loadRecents, saveDocs, saveFavs, saveRecents } from "@/lib/storage";
 import {
   buildAutoTestDoc,
@@ -133,6 +138,8 @@ type ToolId =
   | "leader"
   | "hatch"
   | "cloud"
+  | "sticky"
+  | "datestamp"
   | "stamp"
   | "preset"
   | "eraser";
@@ -154,13 +161,15 @@ const TOOLS: { id: ToolId; label: string; icon: string }[] = [
   { id: "leader", label: "引出", icon: "➤" },
   { id: "hatch", label: "ハッチ", icon: "▨" },
   { id: "cloud", label: "雲", icon: "☁" },
+  { id: "sticky", label: "付箋", icon: "🗒" },
+  { id: "datestamp", label: "日時印", icon: "㊞" },
   { id: "stamp", label: "スタンプ", icon: "★" },
   { id: "preset", label: "略図", icon: "▤" },
   { id: "eraser", label: "消しゴム", icon: "⌫" },
 ];
 
 type Draft =
-  | { kind: "rectlike"; tool: "rect" | "circle" | "hatch" | "cloud"; start: Pt; cur: Pt }
+  | { kind: "rectlike"; tool: "rect" | "circle" | "hatch" | "cloud" | "sticky" | "datestamp"; start: Pt; cur: Pt }
   | { kind: "line"; tool: "line" | "arrow"; start: Pt; cur: Pt }
   | { kind: "points"; tool: "polygon" | "polyline"; pts: Pt[]; cur: Pt }
   | { kind: "pen"; pts: Pt[] }
@@ -225,6 +234,16 @@ export default function MobileApp() {
   const [tableRows, setTableRows] = useState(3);
   const [tableCols, setTableCols] = useState(3);
   const [hatchOpt, setHatchOpt] = useState<HatchPattern>("diag");
+  const [stickyShapeOpt, setStickyShapeOpt] = useState<StickyShape>("rounded");
+  const [stickyColorOpt, setStickyColorOpt] = useState<StickyColorId>("yellow");
+  const [stampShapeOpt, setStampShapeOpt] = useState<DateStampShape>("double_circle");
+  const [dateFormatOpt, setDateFormatOpt] = useState<DateFormatId>("yyyy/mm/dd");
+  const [, setNowTick] = useState(0);
+  // 自動更新の日時表示を分単位で進める
+  useEffect(() => {
+    const t = setInterval(() => setNowTick((v) => v + 1), 30000);
+    return () => clearInterval(t);
+  }, []);
   const [activeLayerId, setActiveLayerId] = useState("L1");
   const [rightTab, setRightTab] = useState<RightTab>("props");
   const [sheet, setSheet] = useState<SheetKind>(null);
@@ -1519,6 +1538,25 @@ export default function MobileApp() {
       onOpenStamps: () => switchTool("stamp"),
       onOpenPresets: () => switchTool("preset"),
       onOpenShare: () => setSheet("share"),
+      onRefreshDateStamps: () => {
+        if (!doc) return;
+        const nowIso = new Date().toISOString();
+        let count = 0;
+        const nd = cloneDoc(doc);
+        nd.elements = (nd.elements || []).map((el) => {
+          if (el.kind === "datestamp" || (el.kind === "sticky" && el.stickyWithDate)) {
+            count++;
+            return { ...el, dateFixed: nowIso };
+          }
+          return el;
+        });
+        if (!count) {
+          showToast("日時スタンプ・日時付き付箋がありません");
+          return;
+        }
+        applyDoc(nd, true);
+        showToast(`日時を一括更新しました（${count}件）`);
+      },
       focusTextToken,
     }),
     [doc, patchNode, patchElement, patchStamp, patchEdge, setItemsLayer, deleteSelection, duplicateSelection, copySelection, pasteClipboardAction, pushUndoSnapshot, applyDoc, startConnect, addTask, applyScheduleDoc, focusTaskInSchedule, startRewire, reverseEdge, removeEdge, fitView, switchTool, focusTextToken, isPc]
@@ -1753,6 +1791,8 @@ export default function MobileApp() {
         case "circle":
         case "hatch":
         case "cloud":
+        case "sticky":
+        case "datestamp":
           setDraft({ kind: "rectlike", tool, start: sp, cur: sp });
           dragRef.current = { mode: "draw" };
           return;
@@ -2079,14 +2119,18 @@ export default function MobileApp() {
           let ww = Math.abs(draft.cur.x - draft.start.x);
           let hh = Math.abs(draft.cur.y - draft.start.y);
           if (ww < 10 || hh < 10) {
-            ww = draft.tool === "circle" ? 140 : 240;
-            hh = draft.tool === "circle" ? 140 : 150;
+            ww = draft.tool === "circle" || draft.tool === "datestamp" ? 150 : draft.tool === "sticky" ? 220 : 240;
+            hh = draft.tool === "circle" || draft.tool === "datestamp" ? 150 : draft.tool === "sticky" ? 160 : 150;
           }
           const el =
             draft.tool === "hatch"
               ? newDrawEl("hatch", { x, y, w: ww, h: hh, hatchPattern: hatchOpt, layerId: activeLayerId })
-              : newDrawEl(draft.tool, { x, y, w: ww, h: hh, layerId: activeLayerId, fillColor: draft.tool === "rect" || draft.tool === "circle" ? "#dbeafe" : null, fillOpacity: 50 });
-          addElement(el);
+              : draft.tool === "sticky"
+                ? newDrawEl("sticky", { x, y, w: ww, h: hh, stickyShape: stickyShapeOpt, stickyColor: stickyColorOpt, dateFormat: dateFormatOpt, layerId: activeLayerId })
+                : draft.tool === "datestamp"
+                  ? newDrawEl("datestamp", { x, y, w: ww, h: hh, stampShape: stampShapeOpt, dateFormat: dateFormatOpt, layerId: activeLayerId })
+                  : newDrawEl(draft.tool, { x, y, w: ww, h: hh, layerId: activeLayerId, fillColor: draft.tool === "rect" || draft.tool === "circle" ? "#dbeafe" : null, fillOpacity: 50 });
+          addElement(el, draft.tool === "sticky" || draft.tool === "datestamp" ? { focusText: true, openProps: true } : undefined);
         } else if (draft?.kind === "line") {
           const len = Math.hypot(draft.cur.x - draft.start.x, draft.cur.y - draft.start.y);
           const end = len < 10 ? { x: draft.start.x + 220, y: draft.start.y } : draft.cur;
@@ -2425,6 +2469,54 @@ export default function MobileApp() {
             <text x={right ? elbow.x + 6 : elbow.x - 6} y={elbow.y - 6} fontSize={el.fontSize || 17} fontWeight={el.fontBold ? "bold" : "normal"} textAnchor={right ? "start" : "end"} fill={el.color} style={{ pointerEvents: "none", userSelect: "none" }}>
               {el.text || ""}
             </text>
+          </>
+        );
+        break;
+      }
+      case "sticky": {
+        const x = Math.min(el.x, el.x + el.w), y = Math.min(el.y, el.y + el.h);
+        const w = Math.abs(el.w), h = Math.abs(el.h);
+        const preset = stickyPreset(el);
+        const fs = el.fontSize || 18;
+        const padX = el.stickyShape === "circle" || el.stickyShape === "hexagon" ? w * 0.16 : 14;
+        const lines = wrapText(el.text || "", Math.max(20, w - padX * 2), fs);
+        const tapeW = Math.min(64, w * 0.34);
+        const fold = stickyFoldPath(x, y, w, h, el.stickyShape);
+        inner = (
+          <>
+            <path d={stickyPath(x, y, w, h, el.stickyShape)} fill={preset.bg} fillOpacity={(el.fillOpacity ?? 100) / 100} stroke={preset.border} strokeWidth={el.strokeWidth} strokeDasharray={dashArray(el)} strokeLinejoin="round" />
+            {fold && <path d={fold} fill={preset.accent} stroke={preset.border} strokeWidth={Math.max(1, el.strokeWidth * 0.7)} style={{ pointerEvents: "none" }} />}
+            <rect x={x + w / 2 - tapeW / 2} y={y + 5} width={tapeW} height={16} rx={3} fill={preset.accent} fillOpacity={0.75} style={{ pointerEvents: "none" }} />
+            {lines.map((ln, i) => (
+              <text key={i} x={x + padX} y={y + 34 + fs * 0.9 + i * fs * 1.3} fontSize={fs} fontWeight={el.fontBold ? "bold" : "normal"} fill={preset.text} style={{ pointerEvents: "none", userSelect: "none" }}>
+                {ln}
+              </text>
+            ))}
+            {el.stickyWithDate && (
+              <text x={x + w - 10} y={y + h - 10} fontSize={fitFontSize(elDateText(el), w - 20, 13)} textAnchor="end" fill={preset.text} opacity={0.75} style={{ pointerEvents: "none", userSelect: "none" }}>
+                {elDateText(el)}
+              </text>
+            )}
+          </>
+        );
+        break;
+      }
+      case "datestamp": {
+        const x = Math.min(el.x, el.x + el.w), y = Math.min(el.y, el.y + el.h);
+        const w = Math.abs(el.w), h = Math.abs(el.h);
+        const lay = datestampLayout(el, x, y, w, h);
+        const cx2 = x + w / 2;
+        const sepW = Math.max(1.4, el.strokeWidth * 0.7);
+        inner = (
+          <>
+            {datestampPaths(x, y, w, h, el.stampShape).map((d, i) => (
+              <path key={i} d={d} fill={el.fillColor || "none"} fillOpacity={el.fillColor ? (el.fillOpacity ?? 100) / 100 : undefined} {...common} strokeLinejoin="round" />
+            ))}
+            {lay.sepTopY !== null && <line x1={cx2 - lay.sepHalfW} y1={lay.sepTopY} x2={cx2 + lay.sepHalfW} y2={lay.sepTopY} stroke={el.color} strokeWidth={sepW} style={{ pointerEvents: "none" }} />}
+            {lay.sepBottomY !== null && <line x1={cx2 - lay.sepHalfW} y1={lay.sepBottomY} x2={cx2 + lay.sepHalfW} y2={lay.sepBottomY} stroke={el.color} strokeWidth={sepW} style={{ pointerEvents: "none" }} />}
+            {lay.top && <text x={cx2} y={lay.topY} fontSize={lay.topFs} fontWeight="bold" textAnchor="middle" fill={el.color} style={{ pointerEvents: "none", userSelect: "none" }}>{lay.top}</text>}
+            <text x={cx2} y={lay.dateY} fontSize={lay.dateFs} fontWeight="bold" textAnchor="middle" fill={el.color} style={{ pointerEvents: "none", userSelect: "none" }}>{lay.date}</text>
+            {lay.bottom && <text x={cx2} y={lay.bottomY} fontSize={lay.bottomFs} fontWeight="bold" textAnchor="middle" fill={el.color} style={{ pointerEvents: "none", userSelect: "none" }}>{lay.bottom}</text>}
           </>
         );
         break;
@@ -3247,7 +3339,7 @@ export default function MobileApp() {
                 <span>{endpointDrag.snapId ? "離すとここへつなぎ替えます" : "つなぎ替え先のノードへドラッグ（離すと元に戻ります）"}</span>
               </div>
             )}
-            {(tool === "node" || tool === "table" || tool === "hatch") && (
+            {(tool === "node" || tool === "table" || tool === "hatch" || tool === "sticky" || tool === "datestamp") && (
               <div className="options-bar">
                 {tool === "node" && (
                   <>
@@ -3267,6 +3359,41 @@ export default function MobileApp() {
                     <span className="options-label">列</span>
                     <input type="number" min={1} max={8} value={tableCols} onChange={(e) => setTableCols(Math.max(1, Math.min(8, Number(e.target.value) || 1)))} className="options-num" />
                     <span className="hint">キャンバスをクリックで配置</span>
+                  </>
+                )}
+                {tool === "sticky" && (
+                  <>
+                    <span className="options-label">形状</span>
+                    {STICKY_SHAPES.map((sh) => (
+                      <button key={sh.id} className={`chip ${stickyShapeOpt === sh.id ? "on" : ""}`} onClick={() => setStickyShapeOpt(sh.id)}>
+                        {sh.label}
+                      </button>
+                    ))}
+                    <span className="options-label">色</span>
+                    {(Object.entries(STICKY_PRESETS) as [StickyColorId, (typeof STICKY_PRESETS)[StickyColorId]][]).map(([id, preset]) => (
+                      <button key={id} className={`chip ${stickyColorOpt === id ? "on" : ""}`} onClick={() => setStickyColorOpt(id)}>
+                        <span className="swatch" style={{ background: preset.bg, borderColor: preset.border }} />
+                        {preset.label}
+                      </button>
+                    ))}
+                    <span className="hint">ドラッグ／クリックで配置</span>
+                  </>
+                )}
+                {tool === "datestamp" && (
+                  <>
+                    <span className="options-label">枠</span>
+                    {STAMP_SHAPES.map((sh) => (
+                      <button key={sh.id} className={`chip ${stampShapeOpt === sh.id ? "on" : ""}`} onClick={() => setStampShapeOpt(sh.id)}>
+                        {sh.label}
+                      </button>
+                    ))}
+                    <span className="options-label">形式</span>
+                    {DATE_FORMATS.map((fmt) => (
+                      <button key={fmt.id} className={`chip ${dateFormatOpt === fmt.id ? "on" : ""}`} onClick={() => setDateFormatOpt(fmt.id)}>
+                        {fmt.label}
+                      </button>
+                    ))}
+                    <span className="hint">ドラッグ／クリックで配置（自動更新）</span>
                   </>
                 )}
                 {tool === "hatch" && (

@@ -2,6 +2,7 @@
 // PC版仕様（JISノード／自動追従コネクタ／3層スナップ）のスマホ向け実装。
 // v2: 自由描画要素のパス/外接矩形、点スナップ（交点含む）、整列、用紙、辺指定コネクタ配線。
 import type { DrawEl, EdgeSide, FlowDoc, FlowEdge, FlowNode, PaperSetting, TextAlign9 } from "./types";
+import { datestampPaths, stickyPath } from "./stickyDate";
 
 export const WORLD_W = 1000;
 export const WORLD_H = 1600;
@@ -689,6 +690,16 @@ export function elementPath(el: DrawEl): string {
     }
     case "cloud":
       return el.points && el.points.length >= 3 ? cloudPointsPath(el.points) : cloudPath(el.x, el.y, el.w, el.h);
+    case "sticky": {
+      const x = Math.min(el.x, el.x + el.w);
+      const y = Math.min(el.y, el.y + el.h);
+      return stickyPath(x, y, Math.abs(el.w), Math.abs(el.h), el.stickyShape);
+    }
+    case "datestamp": {
+      const x = Math.min(el.x, el.x + el.w);
+      const y = Math.min(el.y, el.y + el.h);
+      return datestampPaths(x, y, Math.abs(el.w), Math.abs(el.h), el.stampShape).join(" ");
+    }
     default:
       return "";
   }

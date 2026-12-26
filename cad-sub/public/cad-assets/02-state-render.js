@@ -178,12 +178,15 @@ var snapEnabled={endpoint:true,center:true,intersection:true,midpoint:true,quadr
 var SNAP_LABELS={endpoint:"端点",center:"中心",intersection:"交点",midpoint:"中点",quadrant:"四半円",perpendicular:"垂線",tangent:"接線",nearest:"近接",grid:"グリッド"};
 var undoStack=[],redoStack=[], underlayImg=null;
 var defaults={color:null,lt:null,lw:null,hatch:"diag45",hatchGap:300,arrow:"filled",arrowSize:320,
-  dimType:"horiz",dimStyle:"std",blockId:"cone",blockScale:1,blockScaleX:1,blockScaleY:1,blockKeepAspect:true,blockRot:0,textSize:300};
+  dimType:"horiz",dimStyle:"std",blockId:"cone",blockScale:1,blockScaleX:1,blockScaleY:1,blockKeepAspect:true,blockRot:0,textSize:300,
+  stickyShape:"rounded",stickyColor:"yellow",stickyWithDate:false,
+  dsShape:"double_circle",dsFormat:"YYYY/MM/DD",dsDynamic:true};
 var TOOLS=[
  ["作図",[["select","選択","V"],["pan","画面移動","H"],["line","直線","L"],["poly","連続線","PL"],["rect","矩形","REC"],
    ["circle","円","C"],["arc","円弧(3点)","A"],["text","文字","T"],["leader","引出線","LE"],["cloud","雲マーク","REV"],
    ["hatchTool","ハッチ範囲","HAT"],["blockTool","ブロック","B"],["dimTool","寸法","DIM"],
-   ["centerMark","中心マーク","CM"],["centerLine","中心線","CL"],["tableTool","表","TB"]]],
+   ["centerMark","中心マーク","CM"],["centerLine","中心線","CL"],["tableTool","表","TB"],
+   ["stickyTool","付箋","STICKY"],["dateStampTool","日時スタンプ","DS"]]],
  ["編集",[["extend","延長","EX"],["breakTool","分割","BR"],["stretch","ストレッチ","S"],["trimNote","トリム注記","TR"]]]
 ];
 var TOOL_HINTS={
@@ -206,7 +209,9 @@ var TOOL_HINTS={
  trimNote:"<b>トリム</b>：試作では分割（BR）＋削除で代替してください。交点スナップで切断位置を正確に取れます。本格トリムは組み込み段階で追加予定です。",
  centerMark:"<b>中心マーク</b>：円・円弧の中心、または任意点をクリック。大きさは「拡張」タブ。",
  centerLine:"<b>中心線</b>：始点→終点。両端へ少し伸ばした一点鎖線で描きます。",
- tableTool:"<b>表</b>：左上位置をクリック。「拡張」タブの行列・セル内容で配置し、配置後は選択して編集できます。"
+ tableTool:"<b>表</b>：左上位置をクリック。「拡張」タブの行列・セル内容で配置し、配置後は選択して編集できます。プリセット（仕上表・材料数量集計表）と合計行も「拡張」タブにあります。",
+ stickyTool:"<b>付箋</b>：中心位置をクリック。「拡張」タブで形状10種・色9系統・本文・日時付きを設定し、配置後は選択して同じ欄で編集できます。",
+ dateStampTool:"<b>日時スタンプ</b>：中心位置をクリック。「拡張」タブで形状（丸／二重丸／角／角丸）・上段／下段（{DATE}で日時）・形式・自動更新を設定できます。自動更新ONは描画のたび現在日時で表示します。"
 };
 function layerOf(name){return doc.layers.filter(function(l){return l.name===name;})[0]||doc.layers[0];}
 var printMode=false;
@@ -375,7 +380,13 @@ function sampleDoc(){
   E("centerMark","中心線",[P(3500,6500)],{size:2100,lt:"center",lw:0.25});
   E("centerLine","中心線",[P(500,6500),P(6500,6500)],{extension:700,lt:"center",lw:0.25});
   E("table","寸法・文字",[P(7000,3000)],{rows:[["項目","数量"],["カラーコーン","2"],["クレーン","1"]],
-    colW:2400,rowH:650,size:300,header:true});
+    colW:2400,rowH:650,size:300,header:true,showTotals:true});
+  E("sticky","寸法・文字",[P(15000,7000)],{text:"解体範囲は\n立入禁止",shape:"bubble",
+    stickyColor:"yellow",w:3600,h:2200,size:360,withDateTime:true,
+    dateText:formatWolfDate(new Date(),"YYYY/MM/DD HH:mm")});
+  E("dateStamp","寸法・文字",[P(19500,7000)],{shape:"double_circle",line1:"確認",line2:"{DATE}",
+    isDynamicDate:true,dateFormat:"YYYY/MM/DD",separator:true,stampColor:"#dc2626",
+    w:2400,h:2400,size:320});
   E("text","寸法・文字",[P(7000,900)],{text:"{図面名} {縮尺} {日付}",size:300});
   d.currentLayer="新設";
   var layout=d.layouts[0];
@@ -687,7 +698,9 @@ function resolveFields(text){
     "レイヤー":doc.currentLayer||"","幅":Engine.fmt(bounds.maxx-bounds.minx),
     "高さ":Engine.fmt(bounds.maxy-bounds.miny),
     "drawing":doc.name||"","layout":layout?layout.name:"","scale":vp?"1:"+vp.scale:"",
-    "date":date,"count":String(doc.entities.length)
+    "date":date,"count":String(doc.entities.length),
+    "DATE":formatWolfDate(now,"YYYY/MM/DD"),
+    "日時":formatWolfDate(now,"YYYY/MM/DD HH:mm")
   };
   return String(text).replace(/\{([^{}]+)\}/g,function(all,key){
     key=key.trim();
@@ -720,8 +733,36 @@ function tableColWidths(e){
   for(var i=0;i<cols;i++)widths.push((e.colWidths&&e.colWidths[i])||e.colW||2400);
   return widths;
 }
+/* 合計行: showTotals のときだけ表示用に末尾へ足す（rows 自体は壊さない）。
+   数値だけのセル（カンマ可）を列ごとに合計し、1列目は「合計」ラベル。 */
+function tableCellNumber(cell){
+  var s=String(cell===null||cell===undefined?"":cell).trim().replace(/,/g,"");
+  if(!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s))return null;
+  var n=parseFloat(s);
+  return isFinite(n)?n:null;
+}
+function tableTotalsRow(e){
+  var rows=tableRows(e);
+  var cols=Math.max.apply(null,rows.map(function(r){return r.length;}));
+  var start=e.header===false?0:1;
+  var out=[];
+  for(var c=0;c<cols;c++){
+    if(c===0){out.push("合計");continue;}
+    var sum=0,found=false;
+    for(var r=start;r<rows.length;r++){
+      var n=tableCellNumber(rows[r][c]);
+      if(n!==null){sum+=n;found=true;}
+    }
+    out.push(found?String(Math.round(sum*100)/100).replace(/\B(?=(\d{3})+(?!\d))/g,","):"");
+  }
+  return out;
+}
+function tableDisplayRows(e){
+  var rows=tableRows(e);
+  return e.showTotals?rows.concat([tableTotalsRow(e)]):rows;
+}
 function drawTable(e,selected){
-  var rows=tableRows(e),widths=tableColWidths(e),rowH=e.rowH||700;
+  var rows=tableDisplayRows(e),widths=tableColWidths(e),rowH=e.rowH||700;
   var origin=e.pts[0],totalW=widths.reduce(function(a,b){return a+b;},0),totalH=rowH*rows.length;
   var a=W2S(origin),b=W2S({x:origin.x+totalW,y:origin.y-totalH});
   var col=selected?"#38bdf8":entColor(e);
@@ -731,6 +772,10 @@ function drawTable(e,selected){
   if(e.header!==false&&rows.length){
     ctx.fillStyle=(printMode||layoutPreview)?"#e2e8f0":"rgba(56,189,248,.22)";
     ctx.fillRect(a.x,a.y,b.x-a.x,rowH*view.scale);
+  }
+  if(e.showTotals&&rows.length>1){
+    ctx.fillStyle=(printMode||layoutPreview)?"#fef9c3":"rgba(250,204,21,.20)";
+    ctx.fillRect(a.x,b.y-rowH*view.scale,b.x-a.x,rowH*view.scale);
   }
   ctx.strokeStyle=col;ctx.lineWidth=selected?2:Math.max(1,effLw(e)*2);ctx.setLineDash([]);
   ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);
@@ -754,7 +799,8 @@ function drawTable(e,selected){
       ctx.save();ctx.beginPath();
       var cellA=W2S({x:cx,y:origin.y-rowH*r}),cellB=W2S({x:cx+w,y:origin.y-rowH*(r+1)});
       ctx.rect(cellA.x,cellA.y,cellB.x-cellA.x,cellB.y-cellA.y);ctx.clip();
-      ctx.font=((r===0&&e.header!==false)?"700 ":"")+fs+"px 'Noto Sans JP',sans-serif";
+      ctx.font=(((r===0&&e.header!==false)||(e.showTotals&&r===rows.length-1))?"700 ":"")+
+        fs+"px 'Noto Sans JP',sans-serif";
       ctx.fillText(resolveFields(cell),s.x,s.y);
       ctx.restore();
       cx+=w;
@@ -763,8 +809,180 @@ function drawTable(e,selected){
   ctx.textBaseline="alphabetic";
   ctx.restore();
 }
+/* ---- wolf-memo 付箋・日時スタンプ描画 ---- */
+function wolfPrintMode(){
+  if(!(printMode||layoutPreview))return "color";
+  try{return printStyleFor(printLayoutOverride||activeLayout()).mode;}catch(err){return "color";}
+}
+function wolfWrapLines(text,maxW,fs){
+  var out=[];
+  String(text||"").split(/\r\n|\r|\n/).forEach(function(raw){
+    if(raw===""){out.push("");return;}
+    var line="";
+    Array.from(raw).forEach(function(ch){
+      if(line&&ctx.measureText(line+ch).width>maxW){out.push(line);line=ch;}
+      else line+=ch;
+    });
+    out.push(line);
+  });
+  return out.length?out:[""];
+}
+function stickyPath(shape,x,y,w,h){
+  var r=Math.min(18,w*0.08,h*0.12);
+  ctx.beginPath();
+  switch(shape){
+    case "circle":ctx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2);break;
+    case "arch":
+      ctx.moveTo(x,y+h);ctx.lineTo(x,y+w/2);
+      ctx.arc(x+w/2,y+w/2,w/2,Math.PI,0);
+      ctx.lineTo(x+w,y+h);ctx.closePath();break;
+    case "arrow":{
+      var ah=Math.min(h*0.5,w*0.28);
+      ctx.moveTo(x,y);ctx.lineTo(x+w-ah,y);ctx.lineTo(x+w,y+h/2);
+      ctx.lineTo(x+w-ah,y+h);ctx.lineTo(x,y+h);ctx.closePath();break;}
+    case "bubble":{
+      var tail=Math.min(26,h*0.22);
+      ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+      ctx.lineTo(x+w,y+h-tail-r);ctx.quadraticCurveTo(x+w,y+h-tail,x+w-r,y+h-tail);
+      ctx.lineTo(x+w*0.62,y+h-tail);ctx.lineTo(x+w*0.5,y+h);ctx.lineTo(x+w*0.42,y+h-tail);
+      ctx.lineTo(x+r,y+h-tail);ctx.quadraticCurveTo(x,y+h-tail,x,y+h-tail-r);
+      ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();break;}
+    case "ribbon":{
+      var notch=Math.min(22,w*0.1);
+      ctx.moveTo(x,y);ctx.lineTo(x+w,y);ctx.lineTo(x+w-notch,y+h/2);
+      ctx.lineTo(x+w,y+h);ctx.lineTo(x,y+h);ctx.lineTo(x+notch,y+h/2);
+      ctx.closePath();break;}
+    case "hexagon":{
+      var hx=Math.min(w*0.22,h*0.5);
+      ctx.moveTo(x+hx,y);ctx.lineTo(x+w-hx,y);ctx.lineTo(x+w,y+h/2);
+      ctx.lineTo(x+w-hx,y+h);ctx.lineTo(x+hx,y+h);ctx.lineTo(x,y+h/2);
+      ctx.closePath();break;}
+    case "dogear":{
+      var fold=Math.min(34,w*0.2,h*0.3);
+      ctx.moveTo(x,y);ctx.lineTo(x+w-fold,y);ctx.lineTo(x+w,y+fold);
+      ctx.lineTo(x+w,y+h);ctx.lineTo(x,y+h);ctx.closePath();break;}
+    case "wave":{
+      var amp=Math.min(12,h*0.1),seg=6;
+      ctx.moveTo(x,y+amp);
+      for(var i=1;i<=seg;i++){
+        var px=x+w*i/seg;
+        ctx.quadraticCurveTo(x+w*(i-0.5)/seg,y+(i%2?0:amp*2),px,y+amp);
+      }
+      ctx.lineTo(x+w,y+h-amp);
+      for(var j=seg-1;j>=0;j--){
+        ctx.quadraticCurveTo(x+w*(j+0.5)/seg,y+h-(j%2?0:amp*2),x+w*j/seg,y+h-amp);
+      }
+      ctx.closePath();break;}
+    case "rounded":
+      if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h);
+      break;
+    default:ctx.rect(x,y,w,h);
+  }
+}
+function drawSticky(e,selected){
+  var sz=wolfSize(e,3600,2400),preset=stickyPreset(e.stickyColor);
+  var mode=wolfPrintMode();
+  var bg=mode==="mono"?"#ffffff":mode==="gray"?"#e5e7eb":preset.bg;
+  var border=selected?"#38bdf8":mode==="color"?preset.border:"#111111";
+  var textCol=mode==="color"?preset.text:"#111111";
+  var accent=mode==="color"?preset.accent:"#9ca3af";
+  var c=W2S(e.pts[0]),W=sz.w*view.scale,H=sz.h*view.scale;
+  ctx.save();ctx.translate(c.x,c.y);ctx.rotate(-(e.rot||0)*Math.PI/180);
+  ctx.shadowColor="rgba(0,0,0,.35)";ctx.shadowBlur=printMode?0:8;ctx.shadowOffsetY=3;
+  stickyPath(e.shape||"rounded",-W/2,-H/2,W,H);
+  ctx.fillStyle=bg;ctx.fill();
+  ctx.shadowColor="transparent";ctx.shadowBlur=0;ctx.shadowOffsetY=0;
+  ctx.strokeStyle=border;ctx.lineWidth=selected?2.4:1.8;ctx.setLineDash([]);ctx.stroke();
+  /* アクセント帯＋テープ */
+  ctx.save();stickyPath(e.shape||"rounded",-W/2,-H/2,W,H);ctx.clip();
+  ctx.fillStyle=accent;ctx.globalAlpha=0.85;
+  ctx.fillRect(-W/2,-H/2,W,Math.max(5,H*0.09));ctx.globalAlpha=1;
+  if(e.shape==="dogear"){
+    var fold=Math.min(34,W*0.2,H*0.3);
+    ctx.fillStyle=accent;ctx.beginPath();
+    ctx.moveTo(W/2-fold,-H/2);ctx.lineTo(W/2,-H/2+fold);ctx.lineTo(W/2-fold,-H/2+fold);
+    ctx.closePath();ctx.fill();
+  }
+  ctx.restore();
+  ctx.fillStyle="rgba(255,255,255,.55)";
+  ctx.fillRect(-Math.min(46,W*0.2),-H/2-4,Math.min(92,W*0.4),10);
+  /* 本文（折り返し・はみ出しは切る） */
+  var fs=Math.max(9,(e.size||340)*view.scale);
+  ctx.font="700 "+fs+"px 'Noto Sans JP',sans-serif";
+  ctx.fillStyle=textCol;ctx.textAlign="center";ctx.textBaseline="middle";
+  var padX=W*(e.shape==="circle"||e.shape==="hexagon"?0.2:0.1);
+  var lines=wolfWrapLines(resolveFields(e.text||""),Math.max(30,W-padX*2),fs);
+  var dateTxt=stickyDateText(e);
+  var lineH=fs*1.35,maxLines=Math.max(1,Math.floor((H*0.72)/lineH));
+  lines=lines.slice(0,maxLines);
+  var totalH=lines.length*lineH+(dateTxt?fs*0.95:0);
+  var ty=-totalH/2+lineH/2+H*0.04;
+  lines.forEach(function(line){ctx.fillText(line,0,ty);ty+=lineH;});
+  if(dateTxt){
+    ctx.font="600 "+Math.max(8,fs*0.62)+"px 'Noto Sans JP',sans-serif";
+    ctx.globalAlpha=0.8;ctx.fillText(dateTxt,0,ty+fs*0.1);ctx.globalAlpha=1;
+  }
+  ctx.textAlign="left";ctx.textBaseline="alphabetic";
+  if(selected){ctx.strokeStyle="#38bdf8";ctx.setLineDash([4,3]);
+    ctx.strokeRect(-W/2-5,-H/2-5,W+10,H+10);ctx.setLineDash([]);}
+  ctx.restore();
+}
+function drawDateStamp(e,selected){
+  var sz=wolfSize(e,2400,2400);
+  var mode=wolfPrintMode();
+  var col=selected?"#38bdf8":mode==="mono"?"#111111":
+    mode==="gray"?grayColor(e.stampColor||"#dc2626"):(e.stampColor||"#dc2626");
+  var c=W2S(e.pts[0]),W=sz.w*view.scale,H=sz.h*view.scale;
+  var shape=e.shape||"double_circle";
+  ctx.save();ctx.translate(c.x,c.y);ctx.rotate(-(e.rot||0)*Math.PI/180);
+  ctx.strokeStyle=col;ctx.fillStyle=col;ctx.setLineDash([]);
+  ctx.lineWidth=selected?3:Math.max(1.6,Math.min(W,H)*0.022);
+  if(shape==="circle"||shape==="double_circle"){
+    ctx.beginPath();ctx.ellipse(0,0,W/2,H/2,0,0,Math.PI*2);ctx.stroke();
+    if(shape==="double_circle"){
+      ctx.lineWidth=Math.max(1.2,ctx.lineWidth*0.65);
+      ctx.beginPath();ctx.ellipse(0,0,W/2*0.88,H/2*0.88,0,0,Math.PI*2);ctx.stroke();
+    }
+  }else if(shape==="rect"||shape==="rounded_rect"){
+    ctx.beginPath();
+    if(shape==="rounded_rect"&&ctx.roundRect)
+      ctx.roundRect(-W/2,-H/2,W,H,Math.min(20,W*0.1,H*0.16));
+    else ctx.rect(-W/2,-H/2,W,H);
+    ctx.stroke();
+  }
+  var lines=dateStampLines(e); /* 自動更新ONは描画時の現在日時 */
+  var fs=Math.max(9,(e.size||320)*view.scale);
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  /* 幅に収まるよう縮小 */
+  var maxW=W*(shape==="circle"||shape==="double_circle"?0.78:0.88);
+  lines.forEach(function(line){
+    ctx.font="700 "+fs+"px 'Noto Sans JP',sans-serif";
+    var tw=ctx.measureText(line).width;
+    if(tw>maxW&&tw>0)fs=Math.max(7,fs*maxW/tw);
+  });
+  var lineH=fs*1.45,totalH=lines.length*lineH;
+  var ty=-totalH/2+lineH/2;
+  lines.forEach(function(line,i){
+    ctx.font="700 "+fs+"px 'Noto Sans JP',sans-serif";
+    ctx.fillText(line,0,ty);
+    if(e.separator!==false&&shape!=="none"&&i<lines.length-1){
+      var sy=ty+lineH/2;
+      var halfW=(shape==="circle"||shape==="double_circle")?
+        (W/2)*Math.sqrt(Math.max(0,1-Math.pow(sy/(H/2),2)))*0.92:W/2*0.92;
+      ctx.lineWidth=Math.max(1,fs*0.045);
+      ctx.beginPath();ctx.moveTo(-halfW,sy);ctx.lineTo(halfW,sy);ctx.stroke();
+    }
+    ty+=lineH;
+  });
+  ctx.textAlign="left";ctx.textBaseline="alphabetic";
+  if(selected){ctx.strokeStyle="#38bdf8";ctx.setLineDash([4,3]);
+    ctx.strokeRect(-W/2-5,-H/2-5,W+10,H+10);ctx.setLineDash([]);}
+  ctx.restore();
+}
 function drawEntity(e,selected){
   ctx.save();
+  if(e.type==="sticky"){drawSticky(e,selected);ctx.restore();return;}
+  if(e.type==="dateStamp"){drawDateStamp(e,selected);ctx.restore();return;}
   if(e.type==="dim"){drawDim(e,selected);ctx.restore();return;}
   if(e.type==="hatch"){drawHatch(e,selected);ctx.restore();return;}
   if(e.type==="block"){drawBlock(e,selected);ctx.restore();return;}

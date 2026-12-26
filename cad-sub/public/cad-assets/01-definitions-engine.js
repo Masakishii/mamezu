@@ -436,6 +436,90 @@ function loadStampBlocks(){
 }
 function dimTypeName(id){for(var i=0;i<DIM_TYPES.length;i++)if(DIM_TYPES[i][0]===id)return DIM_TYPES[i][1];return id;}
 
+/* ---- wolf-memo 付箋・日時自動更新スタンプ（構成取り込み） ---- */
+var STICKY_SHAPES=[
+ ["rect","四角"],["rounded","角丸"],["arch","アーチ"],["arrow","矢印"],["bubble","吹き出し"],
+ ["circle","丸"],["ribbon","リボン"],["hexagon","六角"],["dogear","折れ角"],["wave","波"]];
+var STICKY_COLORS=[
+ {id:"yellow",name:"黄",bg:"#fef08a",border:"#eab308",text:"#713f12",accent:"#facc15"},
+ {id:"pink",name:"ピンク",bg:"#fbcfe8",border:"#ec4899",text:"#831843",accent:"#f472b6"},
+ {id:"green",name:"緑",bg:"#bbf7d0",border:"#22c55e",text:"#14532d",accent:"#4ade80"},
+ {id:"blue",name:"青",bg:"#bfdbfe",border:"#3b82f6",text:"#1e3a8a",accent:"#60a5fa"},
+ {id:"purple",name:"紫",bg:"#e9d5ff",border:"#a855f7",text:"#581c87",accent:"#c084fc"},
+ {id:"orange",name:"橙",bg:"#fed7aa",border:"#f97316",text:"#7c2d12",accent:"#fb923c"},
+ {id:"craft",name:"クラフト",bg:"#e7c9a9",border:"#b45309",text:"#451a03",accent:"#d97706"},
+ {id:"dark",name:"ダーク",bg:"#334155",border:"#0f172a",text:"#f8fafc",accent:"#38bdf8"},
+ {id:"white",name:"白",bg:"#ffffff",border:"#94a3b8",text:"#1e293b",accent:"#cbd5e1"}];
+function stickyPreset(id){
+  for(var i=0;i<STICKY_COLORS.length;i++)if(STICKY_COLORS[i].id===id)return STICKY_COLORS[i];
+  return STICKY_COLORS[0];
+}
+function stickyShapeName(id){
+  for(var i=0;i<STICKY_SHAPES.length;i++)if(STICKY_SHAPES[i][0]===id)return STICKY_SHAPES[i][1];
+  return id||"角丸";
+}
+var DATE_STAMP_SHAPES=[
+ ["circle","丸"],["double_circle","二重丸"],["rect","角"],["rounded_rect","角丸"],["none","枠なし"]];
+function dateStampShapeName(id){
+  for(var i=0;i<DATE_STAMP_SHAPES.length;i++)if(DATE_STAMP_SHAPES[i][0]===id)return DATE_STAMP_SHAPES[i][1];
+  return id||"二重丸";
+}
+var DATE_FORMATS=[
+ ["YYYY/MM/DD","2026/12/26"],["YYYY-MM-DD","2026-12-26"],["YYYY.MM.DD","2026.12.26"],
+ ["YYYY年MM月DD日","2026年12月26日"],["R.MM.DD","R08.12.26（令和）"],
+ ["YYYY/MM/DD HH:mm","2026/12/26 09:41"],["MM/DD","12/26"],["HH:mm","09:41"]];
+function wolfPad2(n){return String(n).padStart(2,"0");}
+function formatWolfDate(date,format){
+  var d=date instanceof Date?date:new Date(date);
+  if(isNaN(d.getTime()))d=new Date();
+  var y=d.getFullYear(),m=d.getMonth()+1,day=d.getDate();
+  switch(format){
+    case "YYYY-MM-DD":return y+"-"+wolfPad2(m)+"-"+wolfPad2(day);
+    case "YYYY.MM.DD":return y+"."+wolfPad2(m)+"."+wolfPad2(day);
+    case "YYYY年MM月DD日":return y+"年"+wolfPad2(m)+"月"+wolfPad2(day)+"日";
+    case "R.MM.DD":return "R"+wolfPad2(Math.max(1,y-2018))+"."+wolfPad2(m)+"."+wolfPad2(day);
+    case "YYYY/MM/DD HH:mm":return y+"/"+wolfPad2(m)+"/"+wolfPad2(day)+" "+
+      wolfPad2(d.getHours())+":"+wolfPad2(d.getMinutes());
+    case "MM/DD":return wolfPad2(m)+"/"+wolfPad2(day);
+    case "HH:mm":return wolfPad2(d.getHours())+":"+wolfPad2(d.getMinutes());
+    default:return y+"/"+wolfPad2(m)+"/"+wolfPad2(day);
+  }
+}
+/* 日時スタンプの表示行: {DATE} を自動更新（現在）／固定日時の形式化文字列へ置換 */
+function dateStampDate(e,now){
+  if(e&&e.isDynamicDate===false){
+    if(e.fixedDate){
+      var d=new Date(e.fixedDate);
+      if(!isNaN(d.getTime()))return d;
+    }
+    return null; /* 固定で未入力なら固定文字列をそのまま出す */
+  }
+  return now instanceof Date?now:new Date();
+}
+function dateStampLines(e,now){
+  var d=dateStampDate(e,now);
+  var dateText=d?formatWolfDate(d,e.dateFormat||"YYYY/MM/DD"):String(e.fixedDate||"");
+  var raw=[e.line1,e.line2,e.line3];
+  var lines=[];
+  raw.forEach(function(line){
+    if(line===null||line===undefined||String(line)==="")return;
+    lines.push(String(line).split("{DATE}").join(dateText));
+  });
+  if(!lines.length)lines=[dateText];
+  return lines;
+}
+function stickyDateText(e){
+  if(!e||!e.withDateTime)return "";
+  if(e.dateText)return String(e.dateText);
+  if(e.createdAt)return formatWolfDate(new Date(e.createdAt),"YYYY/MM/DD HH:mm");
+  return formatWolfDate(new Date(),"YYYY/MM/DD HH:mm");
+}
+function wolfSize(e,defW,defH){
+  var w=+e.w,h=+e.h;
+  return{w:isFinite(w)&&w>0?Math.max(200,Math.min(60000,w)):defW,
+         h:isFinite(h)&&h>0?Math.max(200,Math.min(60000,h)):defH};
+}
+
 /* ---------- ② 描画エンジン（純粋関数） ---------- */
 var Engine=(function(){
   function pt(x,y){return{x:x,y:y};}
@@ -504,9 +588,22 @@ var Engine=(function(){
       var rows=Array.isArray(e.rows)&&e.rows.length?e.rows:[["",""]];
       var cols=Math.max.apply(null,rows.map(function(r){return r.length;}));
       var tw=0;for(var ci=0;ci<cols;ci++)tw+=(e.colWidths&&e.colWidths[ci])||e.colW||2400;
-      var th=(e.rowH||700)*rows.length,o=e.pts[0];
+      var th=(e.rowH||700)*(rows.length+(e.showTotals?1:0)),o=e.pts[0];
       segs.push([o,pt(o.x+tw,o.y)],[pt(o.x+tw,o.y),pt(o.x+tw,o.y-th)],
         [pt(o.x+tw,o.y-th),pt(o.x,o.y-th)],[pt(o.x,o.y-th),o]);
+    }
+    else if(e.type==="sticky"||e.type==="dateStamp"){
+      var sz=wolfSize(e,e.type==="sticky"?3600:2400,e.type==="sticky"?2400:2400);
+      var c=e.pts[0],hw=sz.w/2,hh=sz.h/2;
+      if(e.type==="dateStamp"&&(e.shape==="circle"||e.shape==="double_circle")){
+        var nn=48;
+        for(i=1;i<=nn;i++){var t0=(i-1)/nn*Math.PI*2,t1=i/nn*Math.PI*2;
+          segs.push([pt(c.x+hw*Math.cos(t0),c.y+hh*Math.sin(t0)),
+                     pt(c.x+hw*Math.cos(t1),c.y+hh*Math.sin(t1))]);}
+      }else{
+        var corners=[pt(c.x-hw,c.y-hh),pt(c.x+hw,c.y-hh),pt(c.x+hw,c.y+hh),pt(c.x-hw,c.y+hh)];
+        for(i=0;i<4;i++)segs.push([corners[i],corners[(i+1)%4]]);
+      }
     }
     return segs;
   }
@@ -519,8 +616,13 @@ var Engine=(function(){
       var rows2=Array.isArray(e.rows)&&e.rows.length?e.rows:[["",""]];
       var cols2=Math.max.apply(null,rows2.map(function(r){return r.length;}));
       var tw2=0;for(var cj=0;cj<cols2;cj++)tw2+=(e.colWidths&&e.colWidths[cj])||e.colW||2400;
-      return{minx:e.pts[0].x,miny:e.pts[0].y-(e.rowH||700)*rows2.length,
+      return{minx:e.pts[0].x,miny:e.pts[0].y-(e.rowH||700)*(rows2.length+(e.showTotals?1:0)),
         maxx:e.pts[0].x+tw2,maxy:e.pts[0].y};
+    }
+    if(e.type==="sticky"||e.type==="dateStamp"){
+      var wsz=wolfSize(e,e.type==="sticky"?3600:2400,e.type==="sticky"?2400:2400);
+      return{minx:e.pts[0].x-wsz.w/2,miny:e.pts[0].y-wsz.h/2,
+        maxx:e.pts[0].x+wsz.w/2,maxy:e.pts[0].y+wsz.h/2};
     }
     if(e.type==="block"){var sx=750*(e.scaleX||e.scale||1),sy=750*(e.scaleY||e.scale||1);
       return{minx:e.pts[0].x-sx,miny:e.pts[0].y-sy,maxx:e.pts[0].x+sx,maxy:e.pts[0].y+sy};}
@@ -725,6 +827,8 @@ var Engine=(function(){
         for(var k=0;k<4;k++)if(segIntersect(segs[i][0],segs[i][1],corners[k],corners[(k+1)%4]))return true;
       }
       if(e.pts&&e.pts.length&&pointInRect(e.pts[0],rect))return true;
+      if((e.type==="sticky"||e.type==="dateStamp"||e.type==="table")&&
+          pointInRect(pt(rect.minx,rect.miny),b))return true;
       if((e.type==="hatch"||e.type==="cloud")&&pointInPoly(pt(rect.minx,rect.miny),e.pts))return true;
       return false;
     }).map(function(e){return e.id;});
@@ -741,6 +845,14 @@ var Engine=(function(){
         d=(bx*bx+by*by<=1)?0:dist(p,e.pts[0]);}
       else if(e.type==="hatch"||e.type==="cloud"){if(pointInPoly(p,e.pts))d=0;}
       else if(e.type==="table"){if(pointInRect(p,bbox(e)))d=0;}
+      else if(e.type==="sticky"){if(pointInRect(p,bbox(e)))d=0;}
+      else if(e.type==="dateStamp"){
+        if(e.shape==="circle"||e.shape==="double_circle"){
+          var dsz=wolfSize(e,2400,2400);
+          var ex=(p.x-e.pts[0].x)/(dsz.w/2),ey=(p.y-e.pts[0].y)/(dsz.h/2);
+          if(ex*ex+ey*ey<=1)d=0;
+        }else if(pointInRect(p,bbox(e)))d=0;
+      }
       else if(e.type==="centerMark"){d=dist(p,e.pts[0]);}
       entitySegments(e).forEach(function(s){d=Math.min(d,projOnSeg(p,s[0],s[1]).d);});
       if(d<=bestD){bestD=d;best=e;}
@@ -750,6 +862,13 @@ var Engine=(function(){
   function offsetEntity(e,d,sidePoint){
     var c=clone(e);delete c.id;
     if(e.type==="circle"){c.r=Math.max(10,e.r+(dist(sidePoint,e.pts[0])>e.r?d:-d));return c;}
+    if(!e.pts||e.pts.length<2){ /* 付箋・日時スタンプ・表・文字等はクリック側へ平行移動 */
+      var o=e.pts&&e.pts[0]?e.pts[0]:pt(0,0);
+      var dx=sidePoint.x-o.x,dy=sidePoint.y-o.y,L=Math.hypot(dx,dy);
+      if(L<1){dx=1;dy=0;L=1;}
+      c.pts=[pt(o.x+dx/L*Math.abs(d),o.y+dy/L*Math.abs(d))];
+      return c;
+    }
     var pts=e.pts,closed=e.closed||e.type==="rect"||e.type==="hatch"||e.type==="cloud";
     var n=pts.length,out=[];
     function segNormal(a,b){var dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy)||1;return{x:-dy/L,y:dx/L};}

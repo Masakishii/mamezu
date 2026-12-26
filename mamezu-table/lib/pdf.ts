@@ -47,6 +47,7 @@ import {
 } from "./schedule";
 import { evaluateTableCell, isMergeCovered, mergeAt, ratioSpans, tableBorderSegments } from "./table";
 import { stampInner } from "./stamps";
+import { datestampLayout, datestampPaths, elDateText, stickyFoldPath, stickyPath, stickyPreset } from "./stickyDate";
 
 export interface PdfExportOptions {
   paper?: PaperSetting;
@@ -1056,6 +1057,66 @@ function drawElement(ctx: DrawCtx, el: DrawEl): void {
         segs.push({ t: "Z" });
         drawSegs(ctx, transformSegs(segs, m), fillStyle);
       }
+      return;
+    }
+    case "sticky": {
+      const preset = stickyPreset(el);
+      drawSegs(ctx, transformSegs(parseSvgPath(stickyPath(x, y, w, h, el.stickyShape)), m), {
+        fill: hexRgb(preset.bg),
+        fillOpacity: ((el.fillOpacity ?? 100) / 100) * alpha,
+        stroke: hexRgb(preset.border),
+        strokeWidth: sw,
+        strokeOpacity: alpha,
+        dash,
+      });
+      const fold = stickyFoldPath(x, y, w, h, el.stickyShape);
+      if (fold) {
+        drawSegs(ctx, transformSegs(parseSvgPath(fold), m), {
+          fill: hexRgb(preset.accent),
+          fillOpacity: alpha,
+          stroke: hexRgb(preset.border),
+          strokeWidth: Math.max(1, sw * 0.7),
+          strokeOpacity: alpha,
+        });
+      }
+      const tapeW = Math.min(64, w * 0.34);
+      drawSegs(ctx, transformSegs(rectSegs(x + w / 2 - tapeW / 2, y + 5, tapeW, 16, 3), m), {
+        fill: hexRgb(preset.accent),
+        fillOpacity: 0.75 * alpha,
+      });
+      const fs = el.fontSize ?? 18;
+      const padX = el.stickyShape === "circle" || el.stickyShape === "hexagon" ? w * 0.16 : 14;
+      const lines = wrapText(el.text || "", Math.max(20, w - padX * 2), fs);
+      lines.forEach((ln, i) => {
+        if (!ln) return;
+        const origin = rotPt(el, { x: x + padX, y: y + 34 + fs * 0.9 + i * fs * 1.3 });
+        drawTextAt(ctx, ln, origin, fs, { color: hexRgb(preset.text), bold: el.fontBold, opacity: alpha, rotateDeg: el.rotation || 0 });
+      });
+      if (el.stickyWithDate) {
+        const dt = elDateText(el);
+        const dfs = 13;
+        const tw = textWidthWorld(ctx, dt, dfs);
+        const origin = rotPt(el, { x: x + w - 10 - tw, y: y + h - 10 });
+        drawTextAt(ctx, dt, origin, dfs, { color: hexRgb(preset.text), opacity: 0.75 * alpha, rotateDeg: el.rotation || 0 });
+      }
+      return;
+    }
+    case "datestamp": {
+      for (const d of datestampPaths(x, y, w, h, el.stampShape)) {
+        drawSegs(ctx, transformSegs(parseSvgPath(d), m), fillStyle);
+      }
+      const lay = datestampLayout(el, x, y, w, h);
+      const cx = x + w / 2;
+      const sepStyle: PathStyle = { stroke: color, strokeWidth: Math.max(1.4, sw * 0.7), strokeOpacity: alpha };
+      if (lay.sepTopY !== null) drawLineSeg(ctx, rotPt(el, { x: cx - lay.sepHalfW, y: lay.sepTopY }), rotPt(el, { x: cx + lay.sepHalfW, y: lay.sepTopY }), sepStyle);
+      if (lay.sepBottomY !== null) drawLineSeg(ctx, rotPt(el, { x: cx - lay.sepHalfW, y: lay.sepBottomY }), rotPt(el, { x: cx + lay.sepHalfW, y: lay.sepBottomY }), sepStyle);
+      const center = elCenter(el);
+      const drawLine = (t: string, ty: number, tfs: number) => {
+        if (t) drawTextCentered(ctx, t, cx, ty, tfs, { color, bold: true, opacity: alpha, rotateDeg: el.rotation || 0, rotateCenter: center });
+      };
+      drawLine(lay.top, lay.topY, lay.topFs);
+      drawLine(lay.date, lay.dateY, lay.dateFs);
+      drawLine(lay.bottom, lay.bottomY, lay.bottomFs);
       return;
     }
     default:

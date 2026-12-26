@@ -77,7 +77,27 @@ export type DrawElKind =
   | "dimension"
   | "leader"
   | "hatch"
-  | "cloud";
+  | "cloud"
+  | "sticky" // 付箋（wolf-memo構成: 形状10種・色9系統・日時付き）
+  | "datestamp"; // 日時自動更新スタンプ（丸/二重丸/角・自動更新・形式切替）
+
+/** 付箋の形状（wolf-memo cadStickyNote の10種） */
+export type StickyShape =
+  | "arch" | "rect" | "rounded" | "arrow" | "bubble"
+  | "circle" | "ribbon" | "hexagon" | "dogear" | "wave";
+
+/** 付箋の色系統（wolf-memo の9系統。配色は lib/stickyDate.ts の STICKY_PRESETS） */
+export type StickyColorId =
+  | "yellow" | "pink" | "green" | "blue" | "purple"
+  | "orange" | "craft" | "dark" | "white";
+
+/** 日時スタンプの枠形状 */
+export type DateStampShape = "circle" | "double_circle" | "rect" | "rounded_rect" | "none";
+
+/** 日時の表示形式（lib/stickyDate.ts の DATE_FORMATS） */
+export type DateFormatId =
+  | "yyyy/mm/dd" | "yyyy-mm-dd" | "yyyy.mm.dd" | "yyyy年mm月dd日"
+  | "reiwa" | "yyyy/mm/dd hh:mm" | "mm/dd" | "mm/dd hh:mm";
 
 export type HatchPattern = "diag" | "cross" | "dots" | "horizontal" | "vertical";
 
@@ -193,6 +213,16 @@ export interface DrawEl {
   cellTypes?: Record<string, TableCellType>; // 表入り版: チェック/リスト "r_c" キー
   tableBorders?: TableBorders; // 表入り版: 罫線（表全体プリセット）
   cellBorders?: Record<string, TableCellBorders>; // 表入り版: セル/範囲の辺ごとの個別罫線 "r_c" キー（cellStyles とは分離。未指定時は tableBorders 表示）
+  // 付箋（sticky）・日時スタンプ（datestamp）
+  stickyShape?: StickyShape;
+  stickyColor?: StickyColorId;
+  stickyWithDate?: boolean; // 付箋の下部に日時を表示する
+  stampShape?: DateStampShape;
+  stampTop?: string; // 日時スタンプ上段文字（{DATE} 置換可）
+  stampBottom?: string; // 日時スタンプ下段文字（{DATE} 置換可）
+  dateAuto?: boolean; // 自動更新（既定: datestamp=true / sticky=false）
+  dateFixed?: string; // 固定日時 ISO文字列（自動更新OFF時に表示）
+  dateFormat?: DateFormatId;
   headerColBgColor?: string;
   tableBgColor?: string;
   tableTextColor?: string;
@@ -428,6 +458,23 @@ export function newDrawEl(kind: DrawElKind, partial: Partial<DrawEl> = {}): Draw
     case "cloud":
       Object.assign(base, { w: 280, h: 170, color: "#dc2626" });
       break;
+    case "sticky":
+      Object.assign(base, {
+        w: 220, h: 160, text: "メモ", fontSize: 18, fontBold: false,
+        textAlign: "tl" as TextAlign9,
+        stickyShape: "rounded" as StickyShape, stickyColor: "yellow" as StickyColorId,
+        stickyWithDate: false, dateAuto: false, dateFixed: new Date().toISOString(),
+        dateFormat: "yyyy/mm/dd" as DateFormatId, strokeWidth: 2,
+      });
+      break;
+    case "datestamp":
+      Object.assign(base, {
+        w: 150, h: 150, color: "#dc2626", strokeWidth: 3, fontSize: 18, fontBold: true,
+        stampShape: "double_circle" as DateStampShape, stampTop: "", stampBottom: "",
+        dateAuto: true, dateFixed: new Date().toISOString(),
+        dateFormat: "yyyy/mm/dd" as DateFormatId,
+      });
+      break;
     default:
       break;
   }
@@ -462,14 +509,35 @@ export function normalizeDoc(doc: FlowDoc): FlowDoc {
     parentId: n.parentId ?? null,
     layerId: layerOf(n.layerId),
   }));
-  const elements: DrawEl[] = (Array.isArray(d.elements) ? d.elements : []).map((el) => ({
-    ...el,
-    color: el.color || "#0f172a",
-    strokeWidth: typeof el.strokeWidth === "number" ? el.strokeWidth : 3.5,
-    lineStyle: el.lineStyle || "solid",
-    fillOpacity: typeof el.fillOpacity === "number" ? el.fillOpacity : 100,
-    layerId: layerOf(el.layerId),
-  }));
+  const STICKY_SHAPES: StickyShape[] = ["arch", "rect", "rounded", "arrow", "bubble", "circle", "ribbon", "hexagon", "dogear", "wave"];
+  const STICKY_COLORS: StickyColorId[] = ["yellow", "pink", "green", "blue", "purple", "orange", "craft", "dark", "white"];
+  const STAMP_SHAPES: DateStampShape[] = ["circle", "double_circle", "rect", "rounded_rect", "none"];
+  const DATE_FORMATS: DateFormatId[] = ["yyyy/mm/dd", "yyyy-mm-dd", "yyyy.mm.dd", "yyyy年mm月dd日", "reiwa", "yyyy/mm/dd hh:mm", "mm/dd", "mm/dd hh:mm"];
+  const elements: DrawEl[] = (Array.isArray(d.elements) ? d.elements : []).map((el) => {
+    const out: DrawEl = {
+      ...el,
+      color: el.color || "#0f172a",
+      strokeWidth: typeof el.strokeWidth === "number" ? el.strokeWidth : 3.5,
+      lineStyle: el.lineStyle || "solid",
+      fillOpacity: typeof el.fillOpacity === "number" ? el.fillOpacity : 100,
+      layerId: layerOf(el.layerId),
+    };
+    // 付箋・日時スタンプの任意フィールドを検証し、欠け・不正値は既定値へ（既存JSON互換）
+    if (out.kind === "sticky" || out.kind === "datestamp") {
+      if (!STICKY_SHAPES.includes(out.stickyShape as StickyShape)) out.stickyShape = "rounded";
+      if (!STICKY_COLORS.includes(out.stickyColor as StickyColorId)) out.stickyColor = "yellow";
+      if (!STAMP_SHAPES.includes(out.stampShape as DateStampShape)) out.stampShape = "double_circle";
+      if (!DATE_FORMATS.includes(out.dateFormat as DateFormatId)) out.dateFormat = "yyyy/mm/dd";
+      out.stickyWithDate = !!out.stickyWithDate;
+      out.stampTop = typeof out.stampTop === "string" ? out.stampTop : "";
+      out.stampBottom = typeof out.stampBottom === "string" ? out.stampBottom : "";
+      out.dateAuto = typeof out.dateAuto === "boolean" ? out.dateAuto : out.kind === "datestamp";
+      if (typeof out.dateFixed !== "string" || Number.isNaN(new Date(out.dateFixed).getTime())) out.dateFixed = undefined;
+      if (typeof out.text !== "string") out.text = out.kind === "sticky" ? "" : out.text;
+      if (typeof out.fontSize !== "number") out.fontSize = 18;
+    }
+    return out;
+  });
   const stamps: StampEl[] = (Array.isArray(d.stamps) ? d.stamps : []).map((s) => ({ ...s, layerId: layerOf(s.layerId) }));
   const paper: PaperSetting =
     d.paper && typeof d.paper === "object"

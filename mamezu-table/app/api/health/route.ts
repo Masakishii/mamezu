@@ -7,6 +7,7 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     app: "mamezu-table",
+    ui: "sticky-datestamp-wolf-v1",
     time: new Date().toISOString(),
     nextcloud: { configured: status.configured },
   });

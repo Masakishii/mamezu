@@ -15,6 +15,7 @@ import {
 import { isDelayed, shortDate, taskForNode, todayStr } from "@/lib/schedule";
 import { stampInner } from "@/lib/stamps";
 import { borderDash, evaluateTableCell, isMergeCovered, mergeAt, ratioSpans, tableBorderSegments } from "@/lib/table";
+import { datestampLayout, datestampPaths, elDateText, fitFontSize, stickyFoldPath, stickyPath, stickyPreset } from "@/lib/stickyDate";
 import { edgePathD, routeUi } from "./editorOps";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -152,6 +153,45 @@ function elementSvg(el: DrawEl): string {
       const end = pts[pts.length - 1];
       const right = end.x >= elbow.x;
       inner += `<text x="${right ? elbow.x + 6 : elbow.x - 6}" y="${elbow.y - 6}" font-size="${fs}" ${el.fontBold ? `font-weight="bold"` : ""} text-anchor="${right ? "start" : "end"}" fill="${el.color}">${esc(el.text || "")}</text>`;
+      break;
+    }
+    case "sticky": {
+      const x = Math.min(el.x, el.x + el.w), y = Math.min(el.y, el.y + el.h);
+      const w = Math.abs(el.w), h = Math.abs(el.h);
+      const preset = stickyPreset(el);
+      const fs = el.fontSize || 18;
+      inner += `<path d="${stickyPath(x, y, w, h, el.stickyShape)}" fill="${preset.bg}" fill-opacity="${(el.fillOpacity ?? 100) / 100}" stroke="${preset.border}" stroke-width="${el.strokeWidth}"${dashOf(el)} stroke-linejoin="round"/>`;
+      const fold = stickyFoldPath(x, y, w, h, el.stickyShape);
+      if (fold) inner += `<path d="${fold}" fill="${preset.accent}" stroke="${preset.border}" stroke-width="${Math.max(1, el.strokeWidth * 0.7)}"/>`;
+      // テープ（上部中央）
+      const tapeW = Math.min(64, w * 0.34);
+      inner += `<rect x="${x + w / 2 - tapeW / 2}" y="${y + 5}" width="${tapeW}" height="16" rx="3" fill="${preset.accent}" fill-opacity="0.75"/>`;
+      const padX = el.stickyShape === "circle" || el.stickyShape === "hexagon" ? w * 0.16 : 14;
+      const lines = wrapText(el.text || "", Math.max(20, w - padX * 2), fs);
+      const lh = fs * 1.3;
+      lines.forEach((ln, i) => {
+        inner += `<text x="${x + padX}" y="${y + 34 + fs * 0.9 + i * lh}" font-size="${fs}" ${el.fontBold ? `font-weight="bold"` : ""} fill="${preset.text}">${esc(ln)}</text>`;
+      });
+      if (el.stickyWithDate) {
+        const dt = elDateText(el);
+        const dfs = fitFontSize(dt, w - 20, 13);
+        inner += `<text x="${x + w - 10}" y="${y + h - 10}" font-size="${dfs}" text-anchor="end" fill="${preset.text}" opacity="0.75">${esc(dt)}</text>`;
+      }
+      break;
+    }
+    case "datestamp": {
+      const x = Math.min(el.x, el.x + el.w), y = Math.min(el.y, el.y + el.h);
+      const w = Math.abs(el.w), h = Math.abs(el.h);
+      for (const d of datestampPaths(x, y, w, h, el.stampShape)) {
+        inner += `<path d="${d}" fill="${el.fillColor || "none"}"${el.fillColor ? fillOp : ""} ${stroke} stroke-linejoin="round"/>`;
+      }
+      const lay = datestampLayout(el, x, y, w, h);
+      const cx = x + w / 2;
+      const txt = (t: string, ty: number, tfs: number) =>
+        t ? `<text x="${cx}" y="${ty}" font-size="${tfs}" font-weight="bold" text-anchor="middle" fill="${el.color}">${esc(t)}</text>` : "";
+      if (lay.sepTopY !== null) inner += `<line x1="${cx - lay.sepHalfW}" y1="${lay.sepTopY}" x2="${cx + lay.sepHalfW}" y2="${lay.sepTopY}" stroke="${el.color}" stroke-width="${Math.max(1.4, el.strokeWidth * 0.7)}"/>`;
+      if (lay.sepBottomY !== null) inner += `<line x1="${cx - lay.sepHalfW}" y1="${lay.sepBottomY}" x2="${cx + lay.sepHalfW}" y2="${lay.sepBottomY}" stroke="${el.color}" stroke-width="${Math.max(1.4, el.strokeWidth * 0.7)}"/>`;
+      inner += txt(lay.top, lay.topY, lay.topFs) + txt(lay.date, lay.dateY, lay.dateFs) + txt(lay.bottom, lay.bottomY, lay.bottomFs);
       break;
     }
     case "hatch": {

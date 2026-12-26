@@ -18,6 +18,7 @@ import { approxTextWidth, dimensionLinePoints, elementBounds, nearestSide, route
 import { KY_STAMPS, BUILTIN_STAMPS } from "./stamps";
 import { buildNetwork, scheduleToPcObjects, todayStr } from "./schedule";
 import { normalizeCells } from "./table";
+import { elDateText, stickyPreset } from "./stickyDate";
 
 type Obj = Record<string, unknown>;
 
@@ -413,6 +414,49 @@ function elementToObject(el: DrawEl, report: ConvertReport): Obj | null {
       const b = el.points && el.points.length >= 3 ? elementBounds({ ...el, rotation: undefined }) : { x, y, w, h };
       return { ...common, type: "cloud", x: r1(b.x), y: r1(b.y), w: r1(b.w), h: r1(b.h), fillTint: false };
     }
+    case "sticky": {
+      // PC版に付箋はないため、色付き矩形＋文字の近似で出し、詳細は追加フィールドと sheet.mobile で保持する
+      const preset = stickyPreset(el);
+      report.notes.push("付箋は本体・PC版では色付き矩形で近似表示され、形状・色系統は表入り版で復元されます");
+      return {
+        ...common,
+        type: "rect",
+        x, y, w, h,
+        fillTint: true,
+        fillColor: preset.bg,
+        fillOpacity: el.fillOpacity,
+        color: preset.border,
+        mobileKind: "sticky",
+        text: el.text || "",
+        fontSize: el.fontSize || 18,
+        stickyShape: el.stickyShape || "rounded",
+        stickyColor: el.stickyColor || "yellow",
+        stickyWithDate: !!el.stickyWithDate,
+        dateAuto: !!el.dateAuto,
+        dateFixed: el.dateFixed || "",
+        dateFormat: el.dateFormat || "yyyy/mm/dd",
+      };
+    }
+    case "datestamp": {
+      // PC版に日時スタンプはないため、丸／角＋日付文字の近似で出し、詳細は追加フィールドと sheet.mobile で保持する
+      const round = (el.stampShape || "circle") === "circle" || el.stampShape === "double_circle";
+      report.notes.push("日時スタンプは本体・PC版では枠と日付文字で近似表示され、自動更新・形式は表入り版で復元されます");
+      return {
+        ...common,
+        type: round ? "circle" : "rect",
+        x, y, w, h,
+        ...elementFill(el),
+        mobileKind: "datestamp",
+        text: [el.stampTop, elDateText(el), el.stampBottom].filter(Boolean).join("\n"),
+        fontSize: el.fontSize || 18,
+        stampShape: el.stampShape || "double_circle",
+        stampTop: el.stampTop || "",
+        stampBottom: el.stampBottom || "",
+        dateAuto: el.dateAuto !== false,
+        dateFixed: el.dateFixed || "",
+        dateFormat: el.dateFormat || "yyyy/mm/dd",
+      };
+    }
     default:
       return null;
   }
@@ -801,7 +845,31 @@ export function fromPcSheets(parsed: unknown): ImportResult | null {
       continue;
     }
     const t = String(o.type || "");
-    if (t === "rect" || t === "circle" || t === "polygon") {
+    if (o.mobileKind === "sticky" || o.mobileKind === "datestamp") {
+      // sheet.mobile が失われた場合でも、追加フィールドから付箋／日時スタンプを復元する
+      const b = boundsOf(o) || { x: 100, y: 100, w: 200, h: 150 };
+      const kind = o.mobileKind as "sticky" | "datestamp";
+      doc.elements!.push({
+        id: uid("el"),
+        kind,
+        ...normRect(b),
+        text: kind === "sticky" ? str(o.text) : undefined,
+        fontSize: num(o.fontSize, 18),
+        stickyShape: str(o.stickyShape, "rounded") as DrawEl["stickyShape"],
+        stickyColor: str(o.stickyColor, "yellow") as DrawEl["stickyColor"],
+        stickyWithDate: !!o.stickyWithDate,
+        stampShape: str(o.stampShape, "double_circle") as DrawEl["stampShape"],
+        stampTop: str(o.stampTop),
+        stampBottom: str(o.stampBottom),
+        dateAuto: typeof o.dateAuto === "boolean" ? o.dateAuto : kind === "datestamp",
+        dateFixed: str(o.dateFixed) || undefined,
+        dateFormat: str(o.dateFormat, "yyyy/mm/dd") as DrawEl["dateFormat"],
+        fillColor: null,
+        fillOpacity: 100,
+        ...pcCommonToEl(o),
+      } as DrawEl);
+      bump(report, kind);
+    } else if (t === "rect" || t === "circle" || t === "polygon") {
       const b = boundsOf(o);
       if (!b) {
         toForeign(o);

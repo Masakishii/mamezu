@@ -209,8 +209,26 @@ function handleDrawClick(pick,ev){
       var tb=newEntity("table",[p],{rows:rows,
         colW:+($("advTableColW")&&$("advTableColW").value)||2400,
         rowH:+($("advTableRowH")&&$("advTableRowH").value)||700,
-        size:defaults.textSize,header:!$("advTableHeader")||$("advTableHeader").checked});
-      commitEntity(tb,"表を配置（"+rows.length+"行）");break;}
+        size:defaults.textSize,header:!$("advTableHeader")||$("advTableHeader").checked,
+        showTotals:!!($("advTableTotals")&&$("advTableTotals").checked)});
+      commitEntity(tb,"表を配置（"+rows.length+"行"+(tb.showTotals?"・合計行あり":"")+"）");break;}
+    case "stickyTool": {
+      var sopts=typeof advStickyOpts==="function"?advStickyOpts():
+        {text:"メモ",shape:defaults.stickyShape,stickyColor:defaults.stickyColor,
+         withDateTime:defaults.stickyWithDate,w:3600,h:2400,size:340};
+      sopts.createdAt=new Date().toISOString();
+      if(sopts.withDateTime)sopts.dateText=formatWolfDate(new Date(),"YYYY/MM/DD HH:mm");
+      var sticky=newEntity("sticky",[p],sopts);
+      commitEntity(sticky,"付箋を配置（"+stickyShapeName(sticky.shape)+"・"+
+        stickyPreset(sticky.stickyColor).name+"）");break;}
+    case "dateStampTool": {
+      var dopts=typeof advDateStampOpts==="function"?advDateStampOpts():
+        {shape:defaults.dsShape,line1:"確認",line2:"{DATE}",isDynamicDate:defaults.dsDynamic,
+         dateFormat:defaults.dsFormat,separator:true,stampColor:"#dc2626",w:2400,h:2400,size:320};
+      var dstamp=newEntity("dateStamp",[p],dopts);
+      commitEntity(dstamp,"日時スタンプを配置（"+dateStampShapeName(dstamp.shape)+"・"+
+        (dstamp.isDynamicDate===false?"固定":"自動更新")+"："+
+        dateStampLines(dstamp).join(" / ")+"）");break;}
     case "extend":doExtend(p);break;
     case "breakTool":doBreak(p);break;
     case "trimNote":toast("トリム代替：分割（BR）で切って不要側を削除してください");break;
@@ -301,14 +319,15 @@ function handleEditClick(pick){
         var dx=v.x-base.x,dy=v.y-base.y;
         return{x:base.x+dx*Math.cos(ang)-dy*Math.sin(ang),y:base.y+dx*Math.sin(ang)+dy*Math.cos(ang)};});
       if(e.a0!==undefined){e.a0+=ang;e.a1+=ang;}
-      if(e.type==="block")e.rot=(e.rot||0)+ang*180/Math.PI;
+      if(e.type==="block"||e.type==="sticky"||e.type==="dateStamp")
+        e.rot=(e.rot||0)+ang*180/Math.PI;
     }else if(m==="mirror"){
       var ax=p.x-base.x,ay=p.y-base.y,L2=ax*ax+ay*ay||1;
       Engine.transformEntity(e,function(v){
         var t=((v.x-base.x)*ax+(v.y-base.y)*ay)/L2;
         var fx=base.x+t*ax,fy=base.y+t*ay;
         return{x:2*fx-v.x,y:2*fy-v.y};});
-      if(e.type==="block")e.rot=-(e.rot||0);
+      if(e.type==="block"||e.type==="sticky"||e.type==="dateStamp")e.rot=-(e.rot||0);
     }
   });
   selection=work.map(function(e){return e.id;});
@@ -626,15 +645,19 @@ function runCommand(){
   var raw=$("cmd").value.trim();if(!raw)return;
   var up=raw.toUpperCase();
   var aliases={L:"line",PL:"poly",REC:"rect",C:"circle",A:"arc",T:"text",LE:"leader",REV:"cloud",
-    HAT:"hatchTool",B:"blockTool",DIM:"dimTool",EX:"extend",BR:"breakTool",S:"stretch",V:"select",H:"pan",TR:"trimNote",CM:"centerMark",CL:"centerLine",TB:"tableTool",TABLE:"tableTool"};
+    HAT:"hatchTool",B:"blockTool",DIM:"dimTool",EX:"extend",BR:"breakTool",S:"stretch",V:"select",H:"pan",TR:"trimNote",CM:"centerMark",CL:"centerLine",TB:"tableTool",TABLE:"tableTool",
+    STICKY:"stickyTool",NOTE:"stickyTool",FUSEN:"stickyTool",DS:"dateStampTool",DSTAMP:"dateStampTool",DATESTAMP:"dateStampTool"};
   if(aliases[up]){setTool(aliases[up]);$("cmd").value="";return;}
   if(up==="E"||up==="ERASE"){startEdit("delete");$("cmd").value="";return;}
   if(up==="U"){doUndo();$("cmd").value="";return;}
   if(up==="MODEL"||up==="MS"){switchSpace("model");$("cmd").value="";return;}
   if(up==="LAYOUT"||up==="PS"){switchSpace("layout");$("cmd").value="";return;}
   if(up==="ZOOM"||up==="Z"){zoomFit();$("cmd").value="";return;}
-  if(["ARRAY","AR","FIELD","VIEW","DATALINK","DATAEXTRACTION","CONSTRAINT","DYNAMIC"].indexOf(up)>=0){
+  if(["ARRAY","AR","FIELD","VIEW","DATALINK","DATAEXTRACTION","CONSTRAINT","DYNAMIC","WOLF"].indexOf(up)>=0){
     showTab("advanced");$("panel").classList.add("open");$("cmd").value="";return;}
+  if(up==="DSREFRESH"||up==="REFRESHSTAMPS"){
+    if(typeof refreshDynamicStamps==="function")refreshDynamicStamps();
+    $("cmd").value="";return;}
   if(up==="PURGE"){if(typeof purgeUnused==="function")purgeUnused();$("cmd").value="";return;}
   var m=raw.match(/^@?(-?[\d.]+)\s*,\s*(-?[\d.]+)$/);
   if(m){

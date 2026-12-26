@@ -400,6 +400,11 @@ export default function CadShell() {
                 <label className="note">行高 mm<input type="number" id="advTableRowH" defaultValue="700" min="200" step="50" /></label>
               </div>
               <label className="note"><input type="checkbox" id="advTableHeader" defaultChecked /> 1行目を見出しにする</label>
+              <label className="note"><input type="checkbox" id="advTableTotals" /> 合計行を表示（数値列を合計）</label>
+              <div className="row">
+                <button id="advTablePresetFinish">仕上表プリセットを配置</button>
+                <button id="advTablePresetMaterial">材料数量集計表プリセットを配置（合計行付き）</button>
+              </div>
               <label className="note">セル内容（タブ／カンマ区切り、Excelから貼り付け可）
                 <textarea id="advTableCells" rows={5} defaultValue={"項目\t数量\nカラーコーン\t2\nクレーン\t1"} /></label>
               <div className="row">
@@ -414,6 +419,64 @@ export default function CadShell() {
               </div>
               <input type="file" id="advExcelFile" accept=".xlsx,.csv,.tsv,.txt" hidden />
               <div id="advLinkList" className="kv">データリンクなし</div>
+
+              <h3>付箋（wolf-memo）</h3>
+              <p className="note">形状10種・色9系統。配置は中心クリック（コマンド STICKY）。選択中の付箋があるときは、下の変更がその付箋へ反映されます。</p>
+              <div className="grid2">
+                <label className="note">形状<select id="advStickyShape" defaultValue="rounded">
+                  <option value="rect">四角</option><option value="rounded">角丸</option>
+                  <option value="arch">アーチ</option><option value="arrow">矢印</option>
+                  <option value="bubble">吹き出し</option><option value="circle">丸</option>
+                  <option value="ribbon">リボン</option><option value="hexagon">六角</option>
+                  <option value="dogear">折れ角</option><option value="wave">波</option></select></label>
+                <label className="note">色<select id="advStickyColor">
+                  <option value="yellow">黄</option><option value="pink">ピンク</option>
+                  <option value="green">緑</option><option value="blue">青</option>
+                  <option value="purple">紫</option><option value="orange">橙</option>
+                  <option value="craft">クラフト</option><option value="dark">ダーク</option>
+                  <option value="white">白</option></select></label>
+                <label className="note">幅 mm<input type="number" id="advStickyW" defaultValue="3600" min="200" step="100" /></label>
+                <label className="note">高さ mm<input type="number" id="advStickyH" defaultValue="2400" min="200" step="100" /></label>
+              </div>
+              <label className="note">本文（改行可）
+                <textarea id="advStickyText" rows={3} defaultValue={"メモ"} /></label>
+              <label className="note"><input type="checkbox" id="advStickyWithDate" /> 日時付き表示</label>
+              <div className="row">
+                <button data-adv-tool="stickyTool">付箋を配置 STICKY</button>
+                <button id="advStickyApply">選択中の付箋へ反映</button>
+              </div>
+
+              <h3>日時自動更新スタンプ（wolf-memo）</h3>
+              <p className="note">上段・下段に {"{DATE}"} と書くと日時へ置換されます（コマンド DS）。自動更新ONは描画のたび現在日時、OFFは固定日時を表示します。選択中のスタンプがあるときは、下の変更が反映されます。</p>
+              <div className="grid2">
+                <label className="note">形状<select id="advDsShape" defaultValue="double_circle">
+                  <option value="circle">丸</option><option value="double_circle">二重丸</option>
+                  <option value="rect">角</option><option value="rounded_rect">角丸</option>
+                  <option value="none">枠なし</option></select></label>
+                <label className="note">日時形式<select id="advDsFormat">
+                  <option value="YYYY/MM/DD">2026/12/26</option>
+                  <option value="YYYY-MM-DD">2026-12-26</option>
+                  <option value="YYYY.MM.DD">2026.12.26</option>
+                  <option value="YYYY年MM月DD日">2026年12月26日</option>
+                  <option value="R.MM.DD">R08.12.26（令和）</option>
+                  <option value="YYYY/MM/DD HH:mm">2026/12/26 09:41</option>
+                  <option value="MM/DD">12/26</option>
+                  <option value="HH:mm">09:41</option></select></label>
+                <label className="note">上段<input id="advDsLine1" defaultValue="確認" /></label>
+                <label className="note">下段<input id="advDsLine2" defaultValue="{DATE}" /></label>
+                <label className="note">固定日時（自動更新OFF時）<input type="date" id="advDsFixed" /></label>
+                <label className="note">色<input type="color" id="advDsColor" defaultValue="#dc2626" /></label>
+                <label className="note">幅 mm<input type="number" id="advDsW" defaultValue="2400" min="200" step="100" /></label>
+                <label className="note">高さ mm<input type="number" id="advDsH" defaultValue="2400" min="200" step="100" /></label>
+              </div>
+              <label className="note"><input type="checkbox" id="advDsDynamic" defaultChecked /> 自動更新（現在日時で表示）</label>
+              <label className="note"><input type="checkbox" id="advDsSeparator" defaultChecked /> 区切り線</label>
+              <div className="row">
+                <button data-adv-tool="dateStampTool">日時スタンプを配置 DS</button>
+                <button id="advDsApply">選択中のスタンプへ反映</button>
+                <button id="advDsRefresh">自動更新スタンプを一括更新</button>
+              </div>
+              <div id="advWolfInfo" className="kv">付箋 0件 / 日時スタンプ 0件</div>
 
               <h3>データ書き出し</h3>
               <div className="grid2">

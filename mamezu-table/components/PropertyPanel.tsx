@@ -19,7 +19,12 @@ import {
   type TableCellStyle,
   type TableCellType,
   type TextAlign9,
+  type DateFormatId,
+  type DateStampShape,
+  type StickyColorId,
+  type StickyShape,
 } from "@/lib/types";
+import { DATE_FORMATS, STAMP_SHAPES, STICKY_PRESETS, STICKY_SHAPES, elDateText } from "@/lib/stickyDate";
 import { alignElements, dimensionText, type AlignMode } from "@/lib/geometry";
 import { addDays, isDelayed, taskDuration, taskForNode } from "@/lib/schedule";
 import { BORDER_PRESETS, applyCellBorders, evaluateTableCell, isMergeCovered, mergeAt, normalizeCells, remapTableMeta, type CellBorderMode } from "@/lib/table";
@@ -74,6 +79,7 @@ export interface PanelCallbacks {
   onOpenStamps: () => void;
   onOpenPresets: () => void;
   onOpenShare: () => void;
+  onRefreshDateStamps: () => void; // 日時スタンプ・日時付き付箋を現在日時へ一括更新
   focusTextToken: number;
 }
 
@@ -230,7 +236,55 @@ const KIND_LABEL: Record<string, string> = {
   leader: "引出線",
   hatch: "ハッチング",
   cloud: "雲マーク",
+  sticky: "付箋",
+  datestamp: "日時スタンプ",
 };
+
+/** 日時まわりの共通編集（自動更新・固定日時・形式） */
+function DateFields(props: { el: DrawEl; patch: (p: Partial<DrawEl>, push?: boolean) => void; pushUndoSnapshot: () => void }) {
+  const { el, patch } = props;
+  const auto = el.dateAuto ?? el.kind === "datestamp";
+  const fixedLocal = el.dateFixed ? new Date(el.dateFixed) : new Date();
+  const localValue = Number.isNaN(fixedLocal.getTime())
+    ? ""
+    : `${fixedLocal.getFullYear()}-${String(fixedLocal.getMonth() + 1).padStart(2, "0")}-${String(fixedLocal.getDate()).padStart(2, "0")}T${String(fixedLocal.getHours()).padStart(2, "0")}:${String(fixedLocal.getMinutes()).padStart(2, "0")}`;
+  return (
+    <>
+      <label className="field-label">日時（現在: {elDateText(el)}）</label>
+      <div className="row-btns">
+        <button className={`btn ${auto ? "on-green" : ""}`} onClick={() => patch({ dateAuto: true }, true)}>自動更新</button>
+        <button
+          className={`btn ${!auto ? "on-green" : ""}`}
+          onClick={() => patch({ dateAuto: false, dateFixed: el.dateFixed || new Date().toISOString() }, true)}
+        >
+          固定
+        </button>
+        <button className="btn" onClick={() => patch({ dateFixed: new Date().toISOString() }, true)}>今の日時で固定</button>
+      </div>
+      {!auto && (
+        <input
+          type="datetime-local"
+          className="text-input"
+          style={{ marginTop: 8 }}
+          value={localValue}
+          onFocus={props.pushUndoSnapshot}
+          onChange={(e) => {
+            const d = new Date(e.target.value);
+            if (!Number.isNaN(d.getTime())) patch({ dateFixed: d.toISOString() });
+          }}
+        />
+      )}
+      <label className="field-label">日時の形式</label>
+      <div className="chip-grid">
+        {DATE_FORMATS.map((fmt) => (
+          <button key={fmt.id} className={`chip ${(el.dateFormat || "yyyy/mm/dd") === fmt.id ? "on" : ""}`} onClick={() => patch({ dateFormat: fmt.id as DateFormatId }, true)}>
+            {fmt.label}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
 
 export default function PropertyPanel(props: {
   doc: FlowDoc;
@@ -319,6 +373,9 @@ export default function PropertyPanel(props: {
           <button className="btn" onClick={cb.onAutoLayout}>自動整列</button>
           <button className="btn" onClick={cb.onFitView}>全体表示</button>
           <button className="btn" onClick={cb.onOpenShare}>共有・出力</button>
+          {(doc.elements || []).some((el) => el.kind === "datestamp" || (el.kind === "sticky" && el.stickyWithDate)) && (
+            <button className="btn" onClick={cb.onRefreshDateStamps}>日時を一括更新</button>
+          )}
         </div>
         <label className="field-label">用紙設定</label>
         <div className="chip-grid">
@@ -664,6 +721,80 @@ export default function PropertyPanel(props: {
           <input type="range" min={6} max={40} value={el.hatchSpacing || 14} onChange={(e) => patch({ hatchSpacing: Number(e.target.value) })} className="range" />
         </>
       )}
+      {el.kind === "sticky" && (
+        <>
+          <label className="field-label">本文</label>
+          <textarea
+            ref={textRef as React.RefObject<HTMLTextAreaElement>}
+            className="text-input"
+            rows={4}
+            value={el.text || ""}
+            onFocus={cb.pushUndoSnapshot}
+            onChange={(e) => patch({ text: e.target.value })}
+          />
+          <label className="field-label">形状</label>
+          <div className="chip-grid">
+            {STICKY_SHAPES.map((sh) => (
+              <button key={sh.id} className={`chip ${(el.stickyShape || "rounded") === sh.id ? "on" : ""}`} onClick={() => patch({ stickyShape: sh.id as StickyShape }, true)}>
+                {sh.label}
+              </button>
+            ))}
+          </div>
+          <label className="field-label">色</label>
+          <div className="chip-grid">
+            {(Object.entries(STICKY_PRESETS) as [StickyColorId, (typeof STICKY_PRESETS)[StickyColorId]][]).map(([id, preset]) => (
+              <button key={id} className={`chip ${(el.stickyColor || "yellow") === id ? "on" : ""}`} onClick={() => patch({ stickyColor: id }, true)}>
+                <span className="swatch" style={{ background: preset.bg, borderColor: preset.border }} />
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <label className="field-label">フォントサイズ {el.fontSize || 18}</label>
+          <input type="range" min={10} max={40} value={el.fontSize || 18} onChange={(e) => patch({ fontSize: Number(e.target.value) })} className="range" />
+          <div className="row-btns">
+            <button className={`btn ${el.fontBold ? "on-green" : ""}`} onClick={() => patch({ fontBold: !el.fontBold }, true)}>太字</button>
+            <button className={`btn ${el.stickyWithDate ? "on-green" : ""}`} onClick={() => patch({ stickyWithDate: !el.stickyWithDate, dateFixed: el.dateFixed || new Date().toISOString() }, true)}>
+              日時付き
+            </button>
+          </div>
+          {el.stickyWithDate && <DateFields el={el} patch={patch} pushUndoSnapshot={cb.pushUndoSnapshot} />}
+        </>
+      )}
+      {el.kind === "datestamp" && (
+        <>
+          <label className="field-label">上段の文字（{"{DATE}"} で日時）</label>
+          <input
+            ref={textRef as React.RefObject<HTMLInputElement>}
+            className="text-input"
+            value={el.stampTop || ""}
+            placeholder="例: 椎名 / 確認"
+            onFocus={cb.pushUndoSnapshot}
+            onChange={(e) => patch({ stampTop: e.target.value })}
+          />
+          <label className="field-label">下段の文字（{"{DATE}"} で日時）</label>
+          <input
+            className="text-input"
+            value={el.stampBottom || ""}
+            placeholder="例: 現場 / 済"
+            onFocus={cb.pushUndoSnapshot}
+            onChange={(e) => patch({ stampBottom: e.target.value })}
+          />
+          <label className="field-label">枠の形状</label>
+          <div className="chip-grid">
+            {STAMP_SHAPES.map((sh) => (
+              <button key={sh.id} className={`chip ${(el.stampShape || "double_circle") === sh.id ? "on" : ""}`} onClick={() => patch({ stampShape: sh.id as DateStampShape }, true)}>
+                {sh.label}
+              </button>
+            ))}
+          </div>
+          <DateFields el={el} patch={patch} pushUndoSnapshot={cb.pushUndoSnapshot} />
+          <label className="field-label">文字サイズ {el.fontSize || 18}</label>
+          <input type="range" min={10} max={36} value={el.fontSize || 18} onChange={(e) => patch({ fontSize: Number(e.target.value) })} className="range" />
+          <div className="row-btns" style={{ marginTop: 8 }}>
+            <button className="btn" onClick={cb.onRefreshDateStamps}>全ての日時を一括更新</button>
+          </div>
+        </>
+      )}
       {el.kind === "table" && <TableEditor el={el} doc={doc} cellSel={props.cellSel} setCellSel={props.setCellSel} patch={patch} patchLists={cb.patchLists} pushUndoSnapshot={cb.pushUndoSnapshot} textRef={textRef} />}
       {(el.kind === "line" || el.kind === "arrow" || el.kind === "polyline") && (
         <>
@@ -674,8 +805,10 @@ export default function PropertyPanel(props: {
           </div>
         </>
       )}
-      <ColorRow label="線色" value={el.color} onChange={(v) => v && patch({ color: v }, true)} onFocus={cb.pushUndoSnapshot} />
-      {el.kind !== "line" && el.kind !== "arrow" && el.kind !== "polyline" && el.kind !== "pen" && el.kind !== "dimension" && el.kind !== "leader" && el.kind !== "hatch" && (
+      {el.kind !== "sticky" && (
+        <ColorRow label={el.kind === "datestamp" ? "印色" : "線色"} value={el.color} onChange={(v) => v && patch({ color: v }, true)} onFocus={cb.pushUndoSnapshot} />
+      )}
+      {el.kind !== "line" && el.kind !== "arrow" && el.kind !== "polyline" && el.kind !== "pen" && el.kind !== "dimension" && el.kind !== "leader" && el.kind !== "hatch" && el.kind !== "sticky" && (
         <>
           <ColorRow label="塗り色" value={el.fillColor || ""} allowNone onChange={(v) => patch({ fillColor: v }, true)} onFocus={cb.pushUndoSnapshot} />
           {el.fillColor && (

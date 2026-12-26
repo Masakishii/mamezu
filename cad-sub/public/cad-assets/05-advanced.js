@@ -1,6 +1,7 @@
 /* ⑥拡張：配列・中心・表/Excel・データリンク/書き出し・ダイナミック・フィールド・拘束・パージ・名前付きビュー */
 "use strict";
 var advLastTableId=null,advLastBlockId=null,advExcelMode="place",advSolving=false;
+var advLastStickyId=null,advLastDsId=null;
 
 function advNum(id,def){var v=parseFloat($(id)&&$(id).value);return isNaN(v)?def:v;}
 function advEsc(s){return String(s===null||s===undefined?"":s)
@@ -17,7 +18,8 @@ function advBBox(ents){
 function advCloneAt(e,fn,rotDelta){
   var c=Engine.clone(e);c.id=uid();
   c.pts=(e.pts||[]).map(fn);
-  if(c.type==="block"&&rotDelta)c.rot=((c.rot||0)+rotDelta*180/Math.PI)%360;
+  if((c.type==="block"||c.type==="sticky"||c.type==="dateStamp")&&rotDelta)
+    c.rot=((c.rot||0)+rotDelta*180/Math.PI)%360;
   if(c.type==="arc"&&rotDelta){c.a0+=rotDelta;c.a1+=rotDelta;}
   return c;
 }
@@ -130,15 +132,16 @@ function advTableRowsFromPanel(){
 function advRowsToText(rows){
   return rows.map(function(r){return r.join("\t");}).join("\n");
 }
-function advPlaceTable(rows,link){
+function advPlaceTable(rows,link,extra){
   var b=modelBounds();
   var origin={x:Math.round((b.minx+b.maxx)/2),y:Math.round(b.maxy+1200)};
-  var e=newEntity("table",[origin],{
+  var e=newEntity("table",[origin],Object.assign({
     rows:advNormalizeRows(rows),
     colW:advNum("advTableColW",2400),rowH:advNum("advTableRowH",700),
     size:defaults.textSize,header:$("advTableHeader").checked,
+    showTotals:!!($("advTableTotals")&&$("advTableTotals").checked),
     dataLinkId:link?link.id:null
-  });
+  },extra||{}));
   if(link)link.tableId=e.id;
   pushUndo();doc.entities.push(e);selection=[e.id];
   refreshAll();zoomFit();scheduleAutosave();
@@ -177,6 +180,151 @@ function advUpdateLink(link,rows,source,sheet){
   $("advTableCells").value=advRowsToText(link.rows);
   refreshAll();scheduleAutosave();
   toast("データリンク「"+link.name+"」を更新（"+link.rows.length+"行）");
+}
+
+/* ---------- wolf-memo 付箋・日時スタンプ・表プリセット ---------- */
+var TABLE_PRESETS={
+  finish:{name:"仕上表",showTotals:false,rows:[
+    ["部位","仕上","備考"],["床","",""],["壁","",""],["天井","",""],["建具","",""]]},
+  material:{name:"材料数量集計表",showTotals:true,rows:[
+    ["品名","規格","数量","単位","備考"],
+    ["カラーコーン","","2","個",""],["バリケード","","1","基",""],
+    ["養生シート","","","枚",""]]}
+};
+function advPlaceTablePreset(kind){
+  var preset=TABLE_PRESETS[kind];
+  if(!preset)return;
+  $("advTableCells").value=advRowsToText(preset.rows);
+  if($("advTableTotals"))$("advTableTotals").checked=preset.showTotals;
+  var e=advPlaceTable(Engine.clone(preset.rows),null,{showTotals:preset.showTotals});
+  toast(preset.name+"プリセットを配置（"+preset.rows.length+"行"+
+    (preset.showTotals?"・合計行付き":"")+"）。セル内容は「拡張」タブで編集できます");
+  return e;
+}
+function advStickyOpts(){
+  return{
+    text:$("advStickyText")?$("advStickyText").value:"メモ",
+    shape:$("advStickyShape")?$("advStickyShape").value:defaults.stickyShape,
+    stickyColor:$("advStickyColor")?$("advStickyColor").value:defaults.stickyColor,
+    withDateTime:!!($("advStickyWithDate")&&$("advStickyWithDate").checked),
+    w:advNum("advStickyW",3600),h:advNum("advStickyH",2400),size:340
+  };
+}
+function advDateStampOpts(){
+  var dynamic=!$("advDsDynamic")||$("advDsDynamic").checked;
+  var fixed=$("advDsFixed")?$("advDsFixed").value:"";
+  if(!dynamic&&!fixed){ /* 固定で未入力なら今日を固定日時にする */
+    var now=new Date();
+    fixed=now.getFullYear()+"-"+wolfPad2(now.getMonth()+1)+"-"+wolfPad2(now.getDate());
+    if($("advDsFixed"))$("advDsFixed").value=fixed;
+  }
+  return{
+    shape:$("advDsShape")?$("advDsShape").value:defaults.dsShape,
+    line1:$("advDsLine1")?$("advDsLine1").value:"確認",
+    line2:$("advDsLine2")?$("advDsLine2").value:"{DATE}",
+    dateFormat:$("advDsFormat")?$("advDsFormat").value:defaults.dsFormat,
+    isDynamicDate:dynamic,
+    fixedDate:fixed,
+    separator:!$("advDsSeparator")||$("advDsSeparator").checked,
+    stampColor:$("advDsColor")?$("advDsColor").value:"#dc2626",
+    w:advNum("advDsW",2400),h:advNum("advDsH",2400),size:320
+  };
+}
+function advApplySticky(announce){
+  var targets=advSelected().filter(function(e){return e.type==="sticky";});
+  if(!targets.length){
+    if(announce)toast("付箋を選択してください（未選択時の設定は次に配置する付箋に使います）");
+    return false;
+  }
+  var opts=advStickyOpts();
+  pushUndo();
+  targets.forEach(function(e){
+    Object.assign(e,opts);
+    if(e.withDateTime&&!e.dateText)
+      e.dateText=formatWolfDate(new Date(),"YYYY/MM/DD HH:mm");
+  });
+  defaults.stickyShape=opts.shape;defaults.stickyColor=opts.stickyColor;
+  defaults.stickyWithDate=opts.withDateTime;
+  refreshAll();scheduleAutosave();
+  if(announce)toast("付箋へ反映（"+targets.length+"件）");
+  return true;
+}
+function advApplyDateStamp(announce){
+  var targets=advSelected().filter(function(e){return e.type==="dateStamp";});
+  if(!targets.length){
+    if(announce)toast("日時スタンプを選択してください（未選択時の設定は次に配置するスタンプに使います）");
+    return false;
+  }
+  var opts=advDateStampOpts();
+  pushUndo();
+  targets.forEach(function(e){Object.assign(e,opts);});
+  defaults.dsShape=opts.shape;defaults.dsFormat=opts.dateFormat;
+  defaults.dsDynamic=opts.isDynamicDate;
+  refreshAll();scheduleAutosave();
+  if(announce)toast("日時スタンプへ反映（"+targets.length+"件）："+
+    dateStampLines(targets[0]).join(" / "));
+  return true;
+}
+/* 一括更新: 自動更新ONの日時スタンプを現在日時へ（表示は描画時にも現在日時）。
+   entities を渡した場合はUIなしで更新だけ行う（自己テスト用）。 */
+function refreshDynamicStamps(entities,now){
+  var at=now instanceof Date?now:new Date();
+  var list=entities||doc.entities,count=0;
+  var targets=list.filter(function(e){
+    return e.type==="dateStamp"&&e.isDynamicDate!==false;});
+  if(!entities&&targets.length)pushUndo();
+  targets.forEach(function(e){e.refreshedAt=at.toISOString();count++;});
+  if(!entities){
+    if(count)scheduleAutosave();
+    draw();
+    toast(count?"自動更新スタンプを一括更新（"+count+"件）："+
+      formatWolfDate(at,"YYYY/MM/DD HH:mm"):"自動更新ONの日時スタンプがありません");
+    wolfSyncPanel();
+  }
+  return count;
+}
+/* 選択中の付箋・日時スタンプを拡張タブ欄へ同期（入力中は上書きしない） */
+function wolfSyncPanel(){
+  var info=$("advWolfInfo");
+  if(info){
+    var sc=doc.entities.filter(function(e){return e.type==="sticky";}).length;
+    var dc=doc.entities.filter(function(e){return e.type==="dateStamp";}).length;
+    var dyn=doc.entities.filter(function(e){
+      return e.type==="dateStamp"&&e.isDynamicDate!==false;}).length;
+    info.textContent="付箋 "+sc+"件 / 日時スタンプ "+dc+"件（自動更新 "+dyn+"件）";
+  }
+  var active=document.activeElement&&document.activeElement.id||"";
+  if(active.indexOf("advSticky")===0||active.indexOf("advDs")===0)return;
+  var sticky=advSelected().filter(function(e){return e.type==="sticky";})[0];
+  if(sticky&&sticky.id!==advLastStickyId){
+    advLastStickyId=sticky.id;
+    if($("advStickyShape"))$("advStickyShape").value=sticky.shape||"rounded";
+    if($("advStickyColor"))$("advStickyColor").value=sticky.stickyColor||"yellow";
+    if($("advStickyText"))$("advStickyText").value=sticky.text||"";
+    if($("advStickyWithDate"))$("advStickyWithDate").checked=!!sticky.withDateTime;
+    var ssz=wolfSize(sticky,3600,2400);
+    if($("advStickyW"))$("advStickyW").value=Math.round(ssz.w);
+    if($("advStickyH"))$("advStickyH").value=Math.round(ssz.h);
+  }
+  if(!sticky)advLastStickyId=null;
+  var ds=advSelected().filter(function(e){return e.type==="dateStamp";})[0];
+  if(ds&&ds.id!==advLastDsId){
+    advLastDsId=ds.id;
+    if($("advDsShape"))$("advDsShape").value=ds.shape||"double_circle";
+    if($("advDsFormat"))$("advDsFormat").value=ds.dateFormat||"YYYY/MM/DD";
+    if($("advDsLine1"))$("advDsLine1").value=ds.line1||"";
+    if($("advDsLine2"))$("advDsLine2").value=ds.line2||"";
+    if($("advDsDynamic"))$("advDsDynamic").checked=ds.isDynamicDate!==false;
+    if($("advDsFixed"))$("advDsFixed").value=
+      /^\d{4}-\d{2}-\d{2}/.test(ds.fixedDate||"")?ds.fixedDate.slice(0,10):"";
+    if($("advDsSeparator"))$("advDsSeparator").checked=ds.separator!==false;
+    if($("advDsColor")&&/^#[0-9a-fA-F]{6}$/.test(ds.stampColor||""))
+      $("advDsColor").value=ds.stampColor;
+    var dsz=wolfSize(ds,2400,2400);
+    if($("advDsW"))$("advDsW").value=Math.round(dsz.w);
+    if($("advDsH"))$("advDsH").value=Math.round(dsz.h);
+  }
+  if(!ds)advLastDsId=null;
 }
 
 /* XLSX: ZIP + XMLをブラウザ標準APIだけで読む（外部ライブラリなし） */
@@ -352,7 +500,7 @@ function advEntityLength(e){
 }
 function advEntityArea(e){
   if(e.type==="circle")return Math.PI*e.r*e.r;
-  if(e.type==="table"){
+  if(e.type==="table"||e.type==="sticky"||e.type==="dateStamp"){
     var b=Engine.bbox(e);return(b.maxx-b.minx)*(b.maxy-b.miny);
   }
   if(e.pts&&e.pts.length>=3&&(e.closed||e.type==="rect"||
@@ -366,7 +514,8 @@ function advExtractRows(){
     ents.forEach(function(e){
       var b=Engine.bbox(e);
       rows.push([e.id,e.type,e.layer||"",
-        e.type==="block"?blockName(e.blockId):resolveFields(e.text||""),
+        e.type==="block"?blockName(e.blockId):
+        e.type==="dateStamp"?dateStampLines(e).join(" / "):resolveFields(e.text||""),
         Math.round(advEntityLength(e)),(advEntityArea(e)/1e6).toFixed(3),
         Math.round((b.minx+b.maxx)/2),Math.round((b.miny+b.maxy)/2)]);
     });
@@ -689,8 +838,10 @@ function refreshAdvanced(){
     $("advTableColW").value=table.colW||2400;
     $("advTableRowH").value=table.rowH||700;
     $("advTableHeader").checked=table.header!==false;
+    if($("advTableTotals"))$("advTableTotals").checked=!!table.showTotals;
   }
   if(!table)advLastTableId=null;
+  wolfSyncPanel();
 
   var block=sel.filter(function(e){return e.type==="block";})[0];
   if(block&&block.id!==advLastBlockId){
@@ -728,6 +879,7 @@ function bindAdvanced(){
     table.colW=advNum("advTableColW",2400);
     table.rowH=advNum("advTableRowH",700);
     table.header=$("advTableHeader").checked;
+    table.showTotals=!!($("advTableTotals")&&$("advTableTotals").checked);
     if(table.dataLinkId){
       var link=doc.dataLinks.filter(function(x){
         return x.id===table.dataLinkId;})[0];
@@ -736,11 +888,36 @@ function bindAdvanced(){
     }
     refreshAll();scheduleAutosave();toast("表を更新");
   });
+  if($("advTablePresetFinish"))$("advTablePresetFinish").addEventListener("click",function(){
+    advPlaceTablePreset("finish");});
+  if($("advTablePresetMaterial"))$("advTablePresetMaterial").addEventListener("click",function(){
+    advPlaceTablePreset("material");});
+  if($("advTableTotals"))$("advTableTotals").addEventListener("change",function(){
+    var table=advSelected().filter(function(e){return e.type==="table";})[0];
+    if(!table)return;
+    pushUndo();table.showTotals=$("advTableTotals").checked;
+    refreshAll();scheduleAutosave();
+    toast("合計行 "+(table.showTotals?"ON":"OFF"));
+  });
+  if($("advStickyApply"))$("advStickyApply").addEventListener("click",function(){
+    advApplySticky(true);});
+  if($("advDsApply"))$("advDsApply").addEventListener("click",function(){
+    advApplyDateStamp(true);});
+  if($("advDsRefresh"))$("advDsRefresh").addEventListener("click",function(){
+    refreshDynamicStamps();});
+  ["advStickyShape","advStickyColor","advStickyText","advStickyWithDate",
+   "advStickyW","advStickyH"].forEach(function(id){
+    if($(id))$(id).addEventListener("change",function(){advApplySticky(false);});
+  });
+  ["advDsShape","advDsFormat","advDsLine1","advDsLine2","advDsFixed",
+   "advDsColor","advDsW","advDsH","advDsDynamic","advDsSeparator"].forEach(function(id){
+    if($(id))$(id).addEventListener("change",function(){advApplyDateStamp(false);});
+  });
   $("advTableCsv").addEventListener("click",function(){
     var table=advSelected().filter(function(e){return e.type==="table";})[0];
     if(!table){toast("表を選択してください");return;}
     download((doc.name||"図面")+"_表.csv",
-      advCsvText(tableRows(table).map(function(row){
+      advCsvText(tableDisplayRows(table).map(function(row){
         return row.map(resolveFields);})),"text/csv;charset=utf-8");
   });
   $("advExcelOpen").addEventListener("click",function(){
@@ -863,6 +1040,80 @@ runSelfTests=function(){
     var d=sanitizeDoc(JSON.parse(JSON.stringify(doc)));
     return Array.isArray(d.constraints)&&Array.isArray(d.dataLinks)&&
       Array.isArray(d.namedViews)&&Array.isArray(d.customBlocks);
+  });
+  check("付箋：形状10種・色9系統・範囲と当たり判定",function(){
+    var st={id:"st1",type:"sticky",layer:"寸法・文字",pts:[{x:1000,y:1000}],
+      text:"確認メモ",shape:"bubble",stickyColor:"pink",w:3600,h:2400,
+      withDateTime:true,dateText:"2026/12/26 09:41"};
+    var b=Engine.bbox(st);
+    return STICKY_SHAPES.length===10&&STICKY_COLORS.length===9&&
+      stickyPreset("pink").bg==="#fbcfe8"&&stickyPreset("unknown").id==="yellow"&&
+      b.minx===-800&&b.maxx===2800&&b.miny===-200&&b.maxy===2200&&
+      Engine.entitySegments(st).length===4&&
+      Engine.hitTest([st],{x:1000,y:1000},10)===st&&
+      Engine.hitTest([st],{x:9000,y:9000},10)===null&&
+      stickyDateText(st)==="2026/12/26 09:41"&&
+      Engine.windowSelect([st],{minx:0,miny:0,maxx:500,maxy:500},true).length===1;
+  });
+  check("日時スタンプ：{DATE}置換・形式切替・固定日時",function(){
+    var at=new Date(2026,11,26,9,41);
+    var dyn={type:"dateStamp",pts:[{x:0,y:0}],shape:"double_circle",
+      line1:"確認",line2:"{DATE}",isDynamicDate:true,dateFormat:"YYYY/MM/DD",
+      w:2400,h:2400};
+    var fixed=Object.assign({},dyn,{isDynamicDate:false,fixedDate:"2026-01-05",
+      dateFormat:"R.MM.DD"});
+    return dateStampLines(dyn,at).join("/")==="確認/2026/12/26"&&
+      formatWolfDate(at,"YYYY年MM月DD日")==="2026年12月26日"&&
+      formatWolfDate(at,"YYYY/MM/DD HH:mm")==="2026/12/26 09:41"&&
+      dateStampLines(fixed,at)[1]==="R08.01.05"&&
+      DATE_STAMP_SHAPES.length===5&&DATE_FORMATS.length>=7;
+  });
+  check("日時スタンプ：一括更新は自動更新ONだけ",function(){
+    var at=new Date(2026,11,26,10,0);
+    var ents=[
+      {type:"dateStamp",isDynamicDate:true,pts:[{x:0,y:0}]},
+      {type:"dateStamp",isDynamicDate:false,fixedDate:"2026-01-05",pts:[{x:0,y:0}]},
+      {type:"sticky",pts:[{x:0,y:0}]}];
+    var n=refreshDynamicStamps(ents,at);
+    return n===1&&ents[0].refreshedAt===at.toISOString()&&!ents[1].refreshedAt;
+  });
+  check("付箋・日時スタンプ：DXF/SVG分解書き出しで落ちない",function(){
+    var d=emptyDoc();
+    d.entities=[
+      {id:"st2",type:"sticky",layer:"寸法・文字",pts:[{x:0,y:0}],text:"要確認",
+       shape:"rounded",stickyColor:"yellow",w:3600,h:2400,size:340,
+       withDateTime:true,dateText:"2026/12/26 09:41"},
+      {id:"ds2",type:"dateStamp",layer:"寸法・文字",pts:[{x:6000,y:0}],
+       shape:"double_circle",line1:"確認",line2:"{DATE}",isDynamicDate:false,
+       fixedDate:"2026-12-26",dateFormat:"YYYY/MM/DD",separator:true,
+       stampColor:"#dc2626",w:2400,h:2400,size:320}];
+    var dxf=buildDxf(d),svg=buildSvg(d);
+    return dxf.indexOf("要確認")>=0&&dxf.indexOf("2026/12/26")>=0&&
+      dxf.indexOf("CIRCLE")>=0&&svg.indexOf("要確認")>=0&&
+      svg.indexOf("2026/12/26")>=0&&svg.indexOf("#fef08a")>=0;
+  });
+  check("表プリセットと合計行（rowsは壊さない）",function(){
+    var tb={type:"table",pts:[{x:0,y:7000}],header:true,showTotals:true,
+      colW:2000,rowH:700,rows:Engine.clone(TABLE_PRESETS.material.rows)};
+    tb.rows[3][2]="3";
+    var disp=tableDisplayRows(tb),b=Engine.bbox(tb);
+    return TABLE_PRESETS.finish.rows[0][0]==="部位"&&
+      TABLE_PRESETS.material.showTotals===true&&
+      tb.rows.length===4&&disp.length===5&&
+      disp[4][0]==="合計"&&disp[4][2]==="6"&&
+      b.miny===7000-700*5&&
+      tableTotalsRow({header:true,rows:[["品名","数量"],["A","1,200"],["B","300"]]})[1]==="1,500";
+  });
+  check("旧JSON互換：新フィールドなしでも開ける",function(){
+    var old={version:1,unit:"mm",name:"旧図面",layers:Engine.clone(DEFAULT_LAYERS),
+      currentLayer:"新設",customBlocks:[],underlay:null,
+      entities:[{id:"l1",type:"line",layer:"新設",pts:[{x:0,y:0},{x:1000,y:0}]},
+        {id:"t1",type:"table",layer:"寸法・文字",pts:[{x:0,y:1000}],
+         rows:[["項目","数量"],["A","2"]]}]};
+    var d=sanitizeDoc(Engine.clone(old));
+    return d.entities.length===2&&d.entities[1].showTotals===undefined&&
+      tableDisplayRows(d.entities[1]).length===2&&
+      Engine.bbox(d.entities[1]).miny===1000-700*2;
   });
   check("パージ対象判定（未使用定義）",function(){
     var used={};
