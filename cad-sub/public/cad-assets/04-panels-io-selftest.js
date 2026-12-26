@@ -1109,8 +1109,12 @@ function dxfEntity(P,e,d,inBlock){
     rows.forEach(function(row,r){
       var cellX=o.x;
       row.forEach(function(cell,c){
-        head("TEXT");pt3({x:cellX+120,y:o.y-rowH*(r+0.72)});
-        P(40,e.size||300);P(1,resolveFields(cell));cellX+=widths[c]||2400;});
+        var text=resolveFields(cell),align=tableCellAlign(e,r,c,cell,!!e.showTotals&&r===rows.length-1);
+        var est=String(text).length*(e.size||300)*0.62;
+        var tx=align==="right"?cellX+(widths[c]||2400)-120-est:
+          align==="center"?cellX+((widths[c]||2400)-est)/2:cellX+120;
+        head("TEXT");pt3({x:tx,y:o.y-rowH*(r+0.72)});
+        P(40,e.size||300);P(1,text);cellX+=widths[c]||2400;});
     });
   }else if(e.type==="block"){
     var cu=(d.customBlocks||[]).filter(function(b){return b.id===e.blockId;})[0];
@@ -1321,7 +1325,11 @@ function buildSvg(d){
       rows.forEach(function(row,r){
         var cellX=o.x;
         row.forEach(function(cell,c){
-          out.push(textEl(cellX+120,o.y-rowH*(r+0.72),resolveFields(cell),e.size||300,col,e.layer));
+          var text=resolveFields(cell),align=tableCellAlign(e,r,c,cell,!!e.showTotals&&r===rows.length-1);
+          var est=String(text).length*(e.size||300)*0.62;
+          var tx=align==="right"?cellX+(widths[c]||2400)-120-est:
+            align==="center"?cellX+((widths[c]||2400)-est)/2:cellX+120;
+          out.push(textEl(tx,o.y-rowH*(r+0.72),text,e.size||300,col,e.layer));
           cellX+=widths[c]||2400;});
       });
     }else if(e.type==="dim"){
@@ -1879,7 +1887,17 @@ function sanitizeDoc(d){
       var dsz=wolfSize(e,2400,2400);e.w=dsz.w;e.h=dsz.h;
       e.isDynamicDate=e.isDynamicDate!==false;
     }
-    if(e.type==="table"&&e.showTotals!==undefined)e.showTotals=!!e.showTotals;});
+    if(e.type==="table"){
+      if(e.showTotals!==undefined)e.showTotals=!!e.showTotals;
+      if(Array.isArray(e.rows))e.rows=e.rows.map(function(row){
+        return Array.isArray(row)?row.map(function(c){return String(c===null||c===undefined?"":c);}):[String(row||"")];});
+      if(Array.isArray(e.aligns))e.aligns=e.aligns.map(function(a){
+        return ["left","center","right"].indexOf(a)>=0?a:"";});
+      if(Array.isArray(e.colWidths))e.colWidths=e.colWidths.map(function(w){
+        return Math.max(300,Math.min(20000,+w||2400));});
+      if(e.decimals!==undefined&&e.decimals!==null)
+        e.decimals=Math.max(0,Math.min(6,Math.round(+e.decimals||0)));
+    }});
   if(d.underlay&&!/^data:image\//.test(d.underlay.dataUrl||""))d.underlay=null;
   if(!Array.isArray(d.customBlocks))d.customBlocks=[];
   normalizeLayoutData(d); /* 旧JSONは既定レイアウト自動生成で互換 */

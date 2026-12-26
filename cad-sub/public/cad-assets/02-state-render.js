@@ -733,16 +733,242 @@ function tableColWidths(e){
   for(var i=0;i<cols;i++)widths.push((e.colWidths&&e.colWidths[i])||e.colW||2400);
   return widths;
 }
-/* 合計行: showTotals のときだけ表示用に末尾へ足す（rows 自体は壊さない）。
-   数値だけのセル（カンマ可）を列ごとに合計し、1列目は「合計」ラベル。 */
+/* 表入力 v10: 数式・合計・配置。rows は入力値（数式文字列）を保持し、
+   表示・印刷・DXF/SVG/CSV では計算結果を使う。eval は使わない安全な再帰下降パーサ。 */
 function tableCellNumber(cell){
-  var s=String(cell===null||cell===undefined?"":cell).trim().replace(/,/g,"");
-  if(!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s))return null;
+  var s=String(cell===null||cell===undefined?"":cell).trim().replace(/,/g,"").replace(/％/g,"%");
+  var pct=s.endsWith("%");
+  if(pct)s=s.slice(0,-1);
+  if(!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s))return null;
   var n=parseFloat(s);
-  return isFinite(n)?n:null;
+  return isFinite(n)?(pct?n/100:n):null;
+}
+function tableColName(c){
+  var s="";c++;
+  while(c>0){var m=(c-1)%26;s=String.fromCharCode(65+m)+s;c=Math.floor((c-1)/26);}
+  return s;
+}
+function tableRefIndex(ref){
+  var m=String(ref||"").toUpperCase().match(/^\$?([A-Z]+)\$?([1-9]\d*)$/);
+  if(!m)return null;
+  var c=0;
+  for(var i=0;i<m[1].length;i++)c=c*26+(m[1].charCodeAt(i)-64);
+  return{r:parseInt(m[2],10)-1,c:c-1};
+}
+function tableFormatNumber(n,decimals){
+  if(!isFinite(n))return"#DIV/0!";
+  var fixed=(decimals!==null&&decimals!==undefined&&decimals!==""&&isFinite(+decimals));
+  var out=fixed?Number(n).toFixed(Math.max(0,Math.min(6,Math.round(+decimals)))):String(Math.round(n*1e6)/1e6);
+  var parts=out.split(".");
+  parts[0]=parts[0].replace(/\B(?=(\d{3})+(?!\d))/g,",");
+  return parts.join(".");
+}
+function tableFormulaError(code){var e=new Error(code);e.tableCode=code;return e;}
+function tableEvalCell(rows,r,c,seen,header){
+  var raw=(rows[r]&&rows[r][c]!==undefined)?rows[r][c]:"";
+  var text=String(raw===null||raw===undefined?"":raw);
+  if(text.trim().charAt(0)!=="="){
+    var n=tableCellNumber(text);
+    return{value:n!==null?n:text,display:text,numeric:n!==null,formula:false};
+  }
+  var key=r+":"+c;
+  if(seen[key])throw tableFormulaError("#CYCLE!");
+  seen[key]=true;
+  try{
+    var value=tableEvalFormula(text.slice(1),rows,r,c,seen,header);
+    return{value:value,display:value,numeric:typeof value==="number",formula:true};
+  }finally{delete seen[key];}
+}
+function tableEvalFormula(src,rows,curR,curC,seen,header){
+  var tokens=[],i=0;
+  src=String(src||"");
+  while(i<src.length){
+    var ch=src[i];
+    if(/\s/.test(ch)){i++;continue;}
+    if(ch==='"'){
+      var str="";i++;
+      while(i<src.length){
+        if(src[i]==='"'){if(src[i+1]==='"'){str+='"';i+=2;}else{i++;break;}}
+        else str+=src[i++];
+      }
+      tokens.push({t:"str",v:str});continue;
+    }
+    var rest=src.slice(i);
+    var num=rest.match(/^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?%?/);
+    if(num){var nv=parseFloat(num[0]);if(num[0].endsWith("%"))nv/=100;
+      tokens.push({t:"num",v:nv});i+=num[0].length;continue;}
+    var word=rest.match(/^\$?[A-Za-z_][A-Za-z0-9_.$]*/);
+    if(word){tokens.push({t:"word",v:word[0].toUpperCase()});i+=word[0].length;continue;}
+    var two=rest.slice(0,2);
+    if(["<=",">=","<>"].indexOf(two)>=0){tokens.push({t:"op",v:two});i+=2;continue;}
+    if("+-*/%^(),:&=<>".indexOf(ch)>=0){tokens.push({t:"op",v:ch});i++;continue;}
+    throw tableFormulaError("#VALUE!");
+  }
+  tokens.push({t:"end",v:""});
+  var pos=0;
+  function peek(){return tokens[pos];}
+  function take(v){if(peek().v===v){pos++;return true;}return false;}
+  function expect(v){if(!take(v))throw tableFormulaError("#VALUE!");}
+  function truthy(v){return typeof v==="number"?v!==0:String(v).toUpperCase()==="TRUE";}
+  function asNum(v){
+    if(typeof v==="number")return v;
+    if(typeof v==="boolean")return v?1:0;
+    if(String(v).trim()==="")return 0;
+    var n=tableCellNumber(v);
+    if(n===null)throw tableFormulaError("#VALUE!");
+    return n;
+  }
+  function cellValue(r,c){
+    if(r<0||c<0||r>=rows.length||c>=Math.max.apply(null,rows.map(function(x){return x.length;})))
+      throw tableFormulaError("#REF!");
+    return tableEvalCell(rows,r,c,seen,header).value;
+  }
+  function rangeValues(a,b){
+    var out=[];
+    for(var r=Math.min(a.r,b.r);r<=Math.max(a.r,b.r);r++)
+      for(var c=Math.min(a.c,b.c);c<=Math.max(a.c,b.c);c++){
+        if(r===curR&&c===curC)throw tableFormulaError("#CYCLE!");
+        out.push(cellValue(r,c));
+      }
+    return out;
+  }
+  function specialValues(kind){
+    var out=[],start=header===false?0:1;
+    if(kind==="COL"){
+      for(var r=start;r<rows.length;r++)if(r!==curR)out.push(cellValue(r,curC));
+    }else{
+      var cols=Math.max.apply(null,rows.map(function(x){return x.length;}));
+      for(var c=0;c<cols;c++)if(c!==curC)out.push(cellValue(curR,c));
+    }
+    return out;
+  }
+  function parseExpr(){return parseCompare();}
+  function parseCompare(){
+    var left=parseConcat();
+    while(["=","<>","<",">","<=",">="].indexOf(peek().v)>=0){
+      var op=tokens[pos++].v,right=parseConcat(),a=left,b=right;
+      if(typeof a!=="number"||typeof b!=="number"){a=String(a);b=String(b);}
+      left=(op==="="?a===b:op==="<>"?a!==b:op==="<"?a<b:op===">"?a>b:op==="<="?a<=b:a>=b)?1:0;
+    }
+    return left;
+  }
+  function parseConcat(){
+    var left=parseAdd();
+    while(take("&"))left=String(left)+String(parseAdd());
+    return left;
+  }
+  function parseAdd(){
+    var left=parseMul();
+    while(peek().v==="+"||peek().v==="-"){
+      var op=tokens[pos++].v,right=parseMul();
+      left=op==="+"?asNum(left)+asNum(right):asNum(left)-asNum(right);
+    }
+    return left;
+  }
+  function parseMul(){
+    var left=parsePow();
+    while(["*","/","%"].indexOf(peek().v)>=0){
+      var op=tokens[pos++].v,right=asNum(parsePow());
+      if((op==="/"||op==="%")&&right===0)throw tableFormulaError("#DIV/0!");
+      left=op==="*"?asNum(left)*right:op==="/"?asNum(left)/right:asNum(left)%right;
+    }
+    return left;
+  }
+  function parsePow(){
+    var left=parseUnary();
+    if(take("^"))left=Math.pow(asNum(left),asNum(parsePow()));
+    return left;
+  }
+  function parseUnary(){
+    if(take("+"))return asNum(parseUnary());
+    if(take("-"))return -asNum(parseUnary());
+    return parsePrimary();
+  }
+  function parsePrimary(){
+    var tok=tokens[pos++];
+    if(tok.t==="num"||tok.t==="str")return tok.v;
+    if(tok.v==="("){var v=parseExpr();expect(")");return v;}
+    if(tok.t!=="word")throw tableFormulaError("#VALUE!");
+    var name=tok.v;
+    if(name==="TRUE")return 1;
+    if(name==="FALSE")return 0;
+    if(peek().v==="("){
+      pos++;
+      if(name==="IF"){
+        var cond=parseExpr();expect(",");
+        /* 両分岐を構文解析するため一旦評価し、選ばれない側の数値エラーは無視する */
+        var yes,yesErr=null,no,noErr=null;
+        try{yes=parseExpr();}catch(e){yesErr=e;}
+        expect(",");
+        try{no=parseExpr();}catch(e){noErr=e;}
+        expect(")");
+        if(truthy(cond)){if(yesErr)throw yesErr;return yes;}
+        if(noErr)throw noErr;return no;
+      }
+      var args=[],argIsRange=[];
+      if(peek().v!==")"){
+        while(true){
+          var save=pos;
+          var first=tokens[pos];
+          if(first&&first.t==="word"&&(first.v==="COL"||first.v==="ROW")&&tokens[pos+1].v===")"){
+            pos++;args.push(specialValues(first.v));argIsRange.push(true);
+          }else if(first&&first.t==="word"&&tableRefIndex(first.v)&&tokens[pos+1].v===":"){
+            var a=tableRefIndex(first.v);pos+=2;
+            var second=tokens[pos++];
+            var b=second&&tableRefIndex(second.v);
+            if(!b)throw tableFormulaError("#REF!");
+            args.push(rangeValues(a,b));argIsRange.push(true);
+          }else{pos=save;args.push(parseExpr());argIsRange.push(false);}
+          if(!take(","))break;
+        }
+      }
+      expect(")");
+      var flat=[];
+      args.forEach(function(a,idx){
+        if(argIsRange[idx])flat=flat.concat(a);else flat.push(a);});
+      var nums=flat.map(function(v){return tableCellNumber(v);})
+        .filter(function(v){return v!==null;});
+      if(name==="SUM")return nums.reduce(function(a,b){return a+b;},0);
+      if(name==="AVERAGE"||name==="AVG"){
+        if(!nums.length)throw tableFormulaError("#DIV/0!");
+        return nums.reduce(function(a,b){return a+b;},0)/nums.length;}
+      if(name==="MIN")return nums.length?Math.min.apply(null,nums):0;
+      if(name==="MAX")return nums.length?Math.max.apply(null,nums):0;
+      if(name==="COUNT")return nums.length;
+      if(name==="COUNTA")return flat.filter(function(v){return String(v).trim()!=="";}).length;
+      if(name==="PRODUCT")return nums.reduce(function(a,b){return a*b;},1);
+      if(name==="ROUND")return Math.round(asNum(args[0])*Math.pow(10,asNum(args[1]||0)))/
+        Math.pow(10,asNum(args[1]||0));
+      if(name==="ABS")return Math.abs(asNum(args[0]));
+      if(name==="INT")return Math.floor(asNum(args[0]));
+      if(name==="SQRT"){var sq=asNum(args[0]);if(sq<0)throw tableFormulaError("#VALUE!");return Math.sqrt(sq);}
+      if(name==="POWER")return Math.pow(asNum(args[0]),asNum(args[1]));
+      if(name==="MOD"){var d=asNum(args[1]);if(!d)throw tableFormulaError("#DIV/0!");return asNum(args[0])%d;}
+      if(name==="LEN")return String(args[0]===undefined?"":args[0]).length;
+      throw tableFormulaError("#NAME?");
+    }
+    var ref=tableRefIndex(name);
+    if(ref)return cellValue(ref.r,ref.c);
+    throw tableFormulaError("#NAME?");
+  }
+  var result=parseExpr();
+  if(peek().t!=="end")throw tableFormulaError("#VALUE!");
+  return result;
+}
+function tableComputedRows(e){
+  var rows=tableRows(e);
+  return rows.map(function(row,r){
+    return row.map(function(cell,c){
+      try{
+        var out=tableEvalCell(rows,r,c,{},e.header);
+        return typeof out.value==="number"&&out.formula?
+          tableFormatNumber(out.value,e.decimals):String(out.display);
+      }catch(err){return err.tableCode||"#VALUE!";}
+    });
+  });
 }
 function tableTotalsRow(e){
-  var rows=tableRows(e);
+  var rows=tableComputedRows(e);
   var cols=Math.max.apply(null,rows.map(function(r){return r.length;}));
   var start=e.header===false?0:1;
   var out=[];
@@ -753,13 +979,20 @@ function tableTotalsRow(e){
       var n=tableCellNumber(rows[r][c]);
       if(n!==null){sum+=n;found=true;}
     }
-    out.push(found?String(Math.round(sum*100)/100).replace(/\B(?=(\d{3})+(?!\d))/g,","):"");
+    out.push(found?tableFormatNumber(sum,e.decimals):"");
   }
   return out;
 }
 function tableDisplayRows(e){
-  var rows=tableRows(e);
+  var rows=tableComputedRows(e);
   return e.showTotals?rows.concat([tableTotalsRow(e)]):rows;
+}
+function tableCellAlign(e,r,c,display,isTotal){
+  var a=e.aligns&&e.aligns[c];
+  if(a==="left"||a==="center"||a==="right")return a;
+  if(r===0&&e.header!==false)return"center";
+  if(isTotal&&c===0)return"left";
+  return tableCellNumber(display)!==null?"right":"left";
 }
 function drawTable(e,selected){
   var rows=tableDisplayRows(e),widths=tableColWidths(e),rowH=e.rowH||700;
@@ -790,23 +1023,30 @@ function drawTable(e,selected){
     ctx.beginPath();ctx.moveTo(a.x,sy);ctx.lineTo(b.x,sy);ctx.stroke();
   }
   var fs=Math.max(9,(e.size||300)*view.scale);
-  ctx.font=(e.header===false?"":"700 ")+fs+"px 'Noto Sans JP',sans-serif";
   ctx.fillStyle=col;ctx.textBaseline="middle";
   rows.forEach(function(row,r){
     var cx=origin.x;
     row.forEach(function(cell,c){
-      var w=widths[c]||2400,s=W2S({x:cx+120,y:origin.y-rowH*(r+0.5)});
-      ctx.save();ctx.beginPath();
+      var w=widths[c]||2400;
       var cellA=W2S({x:cx,y:origin.y-rowH*r}),cellB=W2S({x:cx+w,y:origin.y-rowH*(r+1)});
+      var isTotal=!!e.showTotals&&r===rows.length-1;
+      var align=tableCellAlign(e,r,c,cell,isTotal);
+      ctx.save();ctx.beginPath();
       ctx.rect(cellA.x,cellA.y,cellB.x-cellA.x,cellB.y-cellA.y);ctx.clip();
-      ctx.font=(((r===0&&e.header!==false)||(e.showTotals&&r===rows.length-1))?"700 ":"")+
+      ctx.font=(((r===0&&e.header!==false)||isTotal)?"700 ":"")+
         fs+"px 'Noto Sans JP',sans-serif";
-      ctx.fillText(resolveFields(cell),s.x,s.y);
+      ctx.textAlign=align;
+      var tx=align==="right"?cellB.x-8:align==="center"?(cellA.x+cellB.x)/2:cellA.x+8;
+      var lines=String(resolveFields(cell)).split(/\r\n|\r|\n/);
+      var lineH=Math.min(fs*1.25,(cellB.y-cellA.y)/Math.max(1,lines.length));
+      lines.forEach(function(line,li){
+        ctx.fillText(line,tx,(cellA.y+cellB.y)/2+(li-(lines.length-1)/2)*lineH);
+      });
       ctx.restore();
       cx+=w;
     });
   });
-  ctx.textBaseline="alphabetic";
+  ctx.textAlign="left";ctx.textBaseline="alphabetic";
   ctx.restore();
 }
 /* ---- wolf-memo 付箋・日時スタンプ描画 ---- */

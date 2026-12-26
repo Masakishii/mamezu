@@ -2,6 +2,8 @@
 "use strict";
 var advLastTableId=null,advLastBlockId=null,advExcelMode="place",advSolving=false;
 var advLastStickyId=null,advLastDsId=null;
+var advTableCursor={r:0,c:0},advTableAligns=[],advTableColWidths=[];
+var advTableGridSig="",advTableUndoAt=0,advTableRendering=false;
 
 function advNum(id,def){var v=parseFloat($(id)&&$(id).value);return isNaN(v)?def:v;}
 function advEsc(s){return String(s===null||s===undefined?"":s)
@@ -108,19 +110,36 @@ function advRunArray(){
 /* ---------- 表・Excel・データリンク ---------- */
 function advParseDelimited(text){
   text=String(text||"").replace(/^﻿/,"");
-  if(text.indexOf("\t")>=0){
-    return text.split(/\r\n|\r|\n/).filter(function(line){return line.trim()!=="";})
-      .map(function(line){return line.split("\t").map(function(c){return c.trim();});});
+  var firstLine=text.split(/\r\n|\r|\n/)[0]||"";
+  var delim=firstLine.indexOf("\t")>=0?"\t":",";
+  var rows=[],row=[],cell="",q=false;
+  for(var i=0;i<text.length;i++){
+    var ch=text[i];
+    if(q){
+      if(ch==='"'){if(text[i+1]==='"'){cell+='"';i++;}else q=false;}
+      else cell+=ch;
+    }else if(ch==='"'&&cell==="")q=true;
+    else if(ch===delim){row.push(cell);cell="";}
+    else if(ch==="\n"||ch==="\r"){
+      if(ch==="\r"&&text[i+1]==="\n")i++;
+      row.push(cell);cell="";rows.push(row);row=[];
+    }else cell+=ch;
   }
-  return parseCsvRows(text).map(function(row){
-    return row.map(function(c){return String(c).trim();});});
+  row.push(cell);rows.push(row);
+  return rows;
 }
 function advNormalizeRows(rows){
-  rows=(rows||[]).map(function(r){return r.map(function(c){
-    return c===null||c===undefined?"":String(c);});})
-    .filter(function(r){return r.some(function(c){return c.trim()!=="";});});
-  var cols=rows.reduce(function(m,r){return Math.max(m,r.length);},0);
+  rows=(rows||[]).map(function(r){return (r||[]).map(function(c){
+    return c===null||c===undefined?"":String(c);});});
+  while(rows.length&&rows[rows.length-1].every(function(c){return c.trim()==="";}))
+    rows.pop();
+  var cols=rows.reduce(function(m,r){
+    var last=r.length;
+    while(last>0&&String(r[last-1]).trim()==="")last--;
+    return Math.max(m,last);},0);
+  if(!rows.length||!cols)return[];
   return rows.map(function(r){
+    r=r.slice(0,cols);
     while(r.length<cols)r.push("");
     return r;
   });
@@ -130,7 +149,214 @@ function advTableRowsFromPanel(){
   return rows.length?rows:[["項目","数量"],["",""]];
 }
 function advRowsToText(rows){
-  return rows.map(function(r){return r.join("\t");}).join("\n");
+  return (rows||[]).map(function(r){return r.map(function(c){
+    c=String(c===null||c===undefined?"":c);
+    return /[\t\r\n"]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c;
+  }).join("\t");}).join("\n");
+}
+function advTableSelected(){
+  return advSelected().filter(function(e){return e.type==="table";})[0]||null;
+}
+function advTablePushUndoOnce(){
+  var now=Date.now();
+  if(now-advTableUndoAt>900){pushUndo();advTableUndoAt=now;}
+}
+function advTableSyncMetaFrom(table){
+  advTableAligns=table&&Array.isArray(table.aligns)?table.aligns.slice():[];
+  advTableColWidths=table&&Array.isArray(table.colWidths)?table.colWidths.slice():[];
+  if($("advTableDecimals"))
+    $("advTableDecimals").value=table&&table.decimals!==undefined&&table.decimals!==null?String(table.decimals):"";
+}
+function advTableApplyMeta(table){
+  if(!table)return;
+  table.aligns=advTableAligns.slice();
+  if(advTableColWidths.length)table.colWidths=advTableColWidths.slice();
+  else delete table.colWidths;
+  var dec=$("advTableDecimals")?$("advTableDecimals").value:"";
+  if(dec==="")delete table.decimals;else table.decimals=+dec;
+}
+function advTableCommitDraft(rows,renderGrid){
+  rows=advNormalizeRows(rows);
+  if(!rows.length)rows=[["",""]];
+  $("advTableCells").value=advRowsToText(rows);
+  var table=advTableSelected();
+  if(table){
+    advTablePushUndoOnce();
+    table.rows=Engine.clone(rows);
+    table.colW=advNum("advTableColW",2400);
+    table.rowH=advNum("advTableRowH",700);
+    table.header=$("advTableHeader").checked;
+    table.showTotals=!!($("advTableTotals")&&$("advTableTotals").checked);
+    advTableApplyMeta(table);
+    if(table.dataLinkId){
+      var link=doc.dataLinks.filter(function(x){return x.id===table.dataLinkId;})[0];
+      if(link){link.rows=Engine.clone(rows);link.updatedAt=new Date().toISOString();}
+    }
+    refreshAll();scheduleAutosave();
+  }
+  if(renderGrid!==false)advRenderTableGrid(true);
+  return rows;
+}
+function advTableCellRef(r,c){return tableColName(c)+(r+1);}
+function advRenderTableGrid(force){
+  var box=$("advTableGrid");
+  if(!box||advTableRendering)return;
+  var rows=advTableRowsFromPanel();
+  var cols=Math.max.apply(null,rows.map(function(r){return r.length;}));
+  advTableCursor.r=Math.max(0,Math.min(rows.length-1,advTableCursor.r));
+  advTableCursor.c=Math.max(0,Math.min(cols-1,advTableCursor.c));
+  var sig=JSON.stringify(rows)+"|"+advTableCursor.r+":"+advTableCursor.c+"|"+
+    ($("advTableDecimals")?$("advTableDecimals").value:"");
+  var focused=box.contains(document.activeElement);
+  if(!force&&sig===advTableGridSig)return;
+  if(focused&&!force)return;
+  advTableGridSig=sig;
+  var computed=tableComputedRows({rows:rows,header:$("advTableHeader").checked,
+    decimals:$("advTableDecimals")&&$("advTableDecimals").value!==""?+$("advTableDecimals").value:undefined});
+  var maxR=Math.min(rows.length,120),maxC=Math.min(cols,30);
+  var html="<table><thead><tr><th class='rowhead'></th>";
+  for(var c=0;c<maxC;c++)html+="<th>"+tableColName(c)+"</th>";
+  html+="</tr></thead><tbody>";
+  for(var r=0;r<maxR;r++){
+    html+="<tr><th class='rowhead'>"+(r+1)+"</th>";
+    for(var cc=0;cc<maxC;cc++){
+      var raw=rows[r][cc]||"",isFormula=String(raw).trim().charAt(0)==="=";
+      html+="<td class='"+(isFormula?"formula":"")+"'>"+
+        "<input data-table-r='"+r+"' data-table-c='"+cc+"' value='"+advEsc(raw)+"' "+
+        "aria-label='"+advTableCellRef(r,cc)+"'>"+
+        (isFormula?"<span class='computed'>= "+advEsc(computed[r][cc])+"</span>":"")+
+        "</td>";
+    }
+    html+="</tr>";
+  }
+  html+="</tbody></table>";
+  if(rows.length>maxR||cols>maxC)
+    html+="<p class='note'>表示は先頭"+maxR+"行×"+maxC+"列まで。一括入力欄では全件を編集できます。</p>";
+  advTableRendering=true;
+  box.innerHTML=html;
+  advTableRendering=false;
+  advSyncTableCursorUI(rows);
+}
+function advSyncTableCursorUI(rows){
+  rows=rows||advTableRowsFromPanel();
+  var r=advTableCursor.r,c=advTableCursor.c;
+  if($("advTableCellRef"))$("advTableCellRef").value=advTableCellRef(r,c);
+  if($("advTableFormula")&&document.activeElement!==$("advTableFormula"))
+    $("advTableFormula").value=(rows[r]&&rows[r][c])||"";
+  if($("advTableAlign"))$("advTableAlign").value=advTableAligns[c]||"";
+  if($("advTableColWidthSel"))
+    $("advTableColWidthSel").value=advTableColWidths[c]||advNum("advTableColW",2400);
+}
+function advTableFocusCell(r,c){
+  var rows=advTableRowsFromPanel();
+  advTableCursor.r=Math.max(0,Math.min(rows.length-1,r));
+  advTableCursor.c=Math.max(0,Math.min(rows[0].length-1,c));
+  advRenderTableGrid(true);
+  var input=document.querySelector("[data-table-r='"+advTableCursor.r+
+    "'][data-table-c='"+advTableCursor.c+"']");
+  if(input){input.focus();input.select();}
+}
+function advShiftFormulaRefs(rows,axis,index,delta,deletedIndex){
+  return rows.map(function(row){
+    return row.map(function(cell){
+      var text=String(cell||"");
+      if(text.trim().charAt(0)!=="=")return cell;
+      return text.replace(/(\$?)([A-Za-z]+)(\$?)(\d+)/g,function(all,d1,letters,d2,num,offset,whole){
+        var before=whole[offset-1]||"";
+        if(/[A-Za-z0-9_.$]/.test(before))return all;
+        var ref=tableRefIndex(letters+num);
+        if(!ref)return all;
+        if(axis==="row"){
+          if(deletedIndex!==undefined&&ref.r===deletedIndex)return"#REF!";
+          if(ref.r>=index)ref.r+=delta;
+        }else{
+          if(deletedIndex!==undefined&&ref.c===deletedIndex)return"#REF!";
+          if(ref.c>=index)ref.c+=delta;
+        }
+        return d1+tableColName(ref.c)+d2+(ref.r+1);
+      });
+    });
+  });
+}
+function advTableOperation(op){
+  var rows=advTableRowsFromPanel();
+  var cols=rows[0].length,r=advTableCursor.r,c=advTableCursor.c;
+  function blankRow(){return Array(cols).fill("");}
+  if(op==="rowAbove"||op==="rowBelow"){
+    var at=op==="rowAbove"?r:r+1;
+    rows=advShiftFormulaRefs(rows,"row",at,1);
+    rows.splice(at,0,blankRow());advTableCursor.r=at;
+  }else if(op==="rowDelete"){
+    if(rows.length<=1){toast("最後の1行は削除できません");return;}
+    rows.splice(r,1);
+    rows=advShiftFormulaRefs(rows,"row",r,-1,r);
+    advTableCursor.r=Math.min(r,rows.length-1);
+  }else if(op==="rowDuplicate"){
+    var copy=rows[r].slice();
+    rows=advShiftFormulaRefs(rows,"row",r+1,1);
+    copy=advShiftFormulaRefs([copy],"row",r+1,1)[0];
+    rows.splice(r+1,0,copy);advTableCursor.r=r+1;
+  }else if(op==="colLeft"||op==="colRight"){
+    var atc=op==="colLeft"?c:c+1;
+    rows=advShiftFormulaRefs(rows,"col",atc,1);
+    rows.forEach(function(row){row.splice(atc,0,"");});
+    advTableAligns.splice(atc,0,"");advTableColWidths.splice(atc,0,advNum("advTableColW",2400));
+    advTableCursor.c=atc;
+  }else if(op==="colDelete"){
+    if(cols<=1){toast("最後の1列は削除できません");return;}
+    rows.forEach(function(row){row.splice(c,1);});
+    rows=advShiftFormulaRefs(rows,"col",c,-1,c);
+    advTableAligns.splice(c,1);advTableColWidths.splice(c,1);
+    advTableCursor.c=Math.min(c,cols-2);
+  }else if(op==="colDuplicate"){
+    rows=advShiftFormulaRefs(rows,"col",c+1,1);
+    rows.forEach(function(row){
+      var v=advShiftFormulaRefs([[row[c]]],"col",c+1,1)[0][0];
+      row.splice(c+1,0,v);});
+    advTableAligns.splice(c+1,0,advTableAligns[c]||"");
+    advTableColWidths.splice(c+1,0,advTableColWidths[c]||advNum("advTableColW",2400));
+    advTableCursor.c=c+1;
+  }else if(op==="clearCell")rows[r][c]="";
+  else if(op==="clearRow")rows[r]=blankRow();
+  else if(op==="clearCol")rows.forEach(function(row){row[c]="";});
+  else if(op==="transpose"){
+    rows=rows[0].map(function(_,ci){return rows.map(function(row){return row[ci]||"";});});
+    advTableAligns=[];advTableColWidths=[];
+    var t=advTableCursor.r;advTableCursor.r=advTableCursor.c;advTableCursor.c=t;
+    toast("行列を入れ替えました（数式の参照は要確認）");
+  }
+  advTableUndoAt=0;
+  advTableCommitDraft(rows,true);
+  advTableFocusCell(advTableCursor.r,advTableCursor.c);
+}
+function advTableSort(desc){
+  var rows=advTableRowsFromPanel();
+  var start=$("advTableHeader").checked?1:0,c=advTableCursor.c;
+  var head=rows.slice(0,start),body=rows.slice(start);
+  body.sort(function(a,b){
+    var av=a[c]||"",bv=b[c]||"",an=tableCellNumber(av),bn=tableCellNumber(bv);
+    var cmp=(an!==null&&bn!==null)?an-bn:String(av).localeCompare(String(bv),"ja",{numeric:true});
+    return desc?-cmp:cmp;
+  });
+  advTableUndoAt=0;
+  advTableCommitDraft(head.concat(body),true);
+  toast(tableColName(c)+"列で"+(desc?"降順":"昇順")+"に並べ替えました");
+}
+function advTableAutoFit(){
+  var rows=advTableRowsFromPanel();
+  var computed=tableComputedRows({rows:rows,header:$("advTableHeader").checked});
+  advTableColWidths=rows[0].map(function(_,c){
+    var max=4;
+    computed.forEach(function(row){
+      var len=String(row[c]||"").split("").reduce(function(n,ch){
+        return n+(ch.charCodeAt(0)>255?2:1);},0);
+      max=Math.max(max,len);
+    });
+    return Math.max(900,Math.min(7000,Math.round((max*210+360)/100)*100));
+  });
+  advTableUndoAt=0;
+  advTableCommitDraft(rows,true);
+  toast("列幅を内容に合わせました");
 }
 function advPlaceTable(rows,link,extra){
   var b=modelBounds();
@@ -140,6 +366,9 @@ function advPlaceTable(rows,link,extra){
     colW:advNum("advTableColW",2400),rowH:advNum("advTableRowH",700),
     size:defaults.textSize,header:$("advTableHeader").checked,
     showTotals:!!($("advTableTotals")&&$("advTableTotals").checked),
+    aligns:advTableAligns.slice(),
+    colWidths:advTableColWidths.length?advTableColWidths.slice():undefined,
+    decimals:$("advTableDecimals")&&$("advTableDecimals").value!==""?+$("advTableDecimals").value:undefined,
     dataLinkId:link?link.id:null
   },extra||{}));
   if(link)link.tableId=e.id;
@@ -184,19 +413,59 @@ function advUpdateLink(link,rows,source,sheet){
 
 /* ---------- wolf-memo 付箋・日時スタンプ・表プリセット ---------- */
 var TABLE_PRESETS={
-  finish:{name:"仕上表",showTotals:false,rows:[
+  finish:{name:"仕上表",showTotals:false,aligns:["left","left","left"],
+    colWidths:[2200,3600,3600],rows:[
     ["部位","仕上","備考"],["床","",""],["壁","",""],["天井","",""],["建具","",""]]},
-  material:{name:"材料数量集計表",showTotals:true,rows:[
+  material:{name:"材料数量集計表",showTotals:true,
+    aligns:["left","left","right","center","left"],colWidths:[3200,2400,1400,1000,3000],rows:[
     ["品名","規格","数量","単位","備考"],
     ["カラーコーン","","2","個",""],["バリケード","","1","基",""],
-    ["養生シート","","","枚",""]]}
+    ["養生シート","","","枚",""]]},
+  estimate:{name:"見積・金額表",showTotals:false,decimals:0,
+    aligns:["left","right","center","right","right","left"],
+    colWidths:[3400,1400,1000,1800,2200,2600],rows:[
+    ["品名","数量","単位","単価","金額","備考"],
+    ["カラーコーン","2","個","1500","=B2*D2",""],
+    ["バリケード","1","基","8000","=B3*D3",""],
+    ["養生シート","","枚","","=B4*D4",""],
+    ["合計","","","","=SUM(E2:E4)",""]]},
+  inspection:{name:"検査・確認表",showTotals:false,
+    aligns:["center","left","center","center","left"],
+    colWidths:[1000,4200,1400,1800,3400],rows:[
+    ["No.","確認項目","判定","確認日","備考"],
+    ["1","足元・通路","","",""],["2","吊り荷・立入禁止","","",""],
+    ["3","火気・消火器","","",""],["4","工具・保護具","","",""]]},
+  equipment:{name:"機器・資材一覧",showTotals:true,
+    aligns:["left","left","right","center","left","left"],
+    colWidths:[3200,2600,1400,1000,2400,3000],rows:[
+    ["名称","型式・規格","数量","単位","保管場所","備考"],
+    ["","","","","",""],["","","","","",""],["","","","","",""]]},
+  ky:{name:"KY・危険予知表",showTotals:false,
+    aligns:["left","left","center","left"],colWidths:[3800,4200,1200,4200],rows:[
+    ["危険要因","対策","評価","確認"],
+    ["転倒","足元確認・通路確保","",""],
+    ["落下・飛来","立入禁止・声掛け","",""],
+    ["挟まれ・巻き込まれ","手元確認・停止確認","",""]]},
+  progress:{name:"工程・進捗表",showTotals:false,decimals:0,
+    aligns:["left","center","center","right","right","left"],
+    colWidths:[3600,1800,1800,1400,1400,3200],rows:[
+    ["作業","開始","終了","計画%","実績%","備考"],
+    ["準備","","100","",""],["解体","","","",""],["片付け","","","",""]]}
 };
 function advPlaceTablePreset(kind){
   var preset=TABLE_PRESETS[kind];
   if(!preset)return;
   $("advTableCells").value=advRowsToText(preset.rows);
   if($("advTableTotals"))$("advTableTotals").checked=preset.showTotals;
-  var e=advPlaceTable(Engine.clone(preset.rows),null,{showTotals:preset.showTotals});
+  advTableAligns=(preset.aligns||[]).slice();
+  advTableColWidths=(preset.colWidths||[]).slice();
+  if($("advTableDecimals"))$("advTableDecimals").value=
+    preset.decimals===undefined?"":String(preset.decimals);
+  advTableCursor={r:0,c:0};
+  var e=advPlaceTable(Engine.clone(preset.rows),null,{showTotals:preset.showTotals,
+    aligns:advTableAligns.slice(),colWidths:advTableColWidths.slice(),
+    decimals:preset.decimals});
+  advRenderTableGrid(true);
   toast(preset.name+"プリセットを配置（"+preset.rows.length+"行"+
     (preset.showTotals?"・合計行付き":"")+"）。セル内容は「拡張」タブで編集できます");
   return e;
@@ -387,6 +656,33 @@ function advColIndex(ref){
     n=n*26+(ch.charCodeAt(0)-64);});
   return n-1;
 }
+async function advExcelDateStyleIndexes(zip){
+  var text=await advZipText(zip,"xl/styles.xml");
+  if(!text)return{};
+  var dom=advXml(text),custom={};
+  dom.querySelectorAll("numFmt").forEach(function(n){
+    custom[n.getAttribute("numFmtId")]=n.getAttribute("formatCode")||"";});
+  var builtin={14:1,15:1,16:1,17:1,18:1,19:1,20:1,21:1,22:1,27:1,28:1,29:1,
+    30:1,31:1,32:1,33:1,34:1,35:1,36:1,45:1,46:1,47:1,50:1,57:1};
+  var out={};
+  dom.querySelectorAll("cellXfs xf").forEach(function(xf,idx){
+    var id=xf.getAttribute("numFmtId")||"0",fmt=custom[id]||"";
+    if(builtin[id]||/(yyyy|yy|mm|dd|年|月|日)/i.test(fmt.replace(/"[^"]*"/g,"")))
+      out[idx]=true;
+  });
+  return out;
+}
+function advExcelSerialDate(serial){
+  var ms=Math.round((serial-25569)*86400000);
+  var d=new Date(ms);
+  if(isNaN(d.getTime()))return String(serial);
+  var base=d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0")+"-"+
+    String(d.getUTCDate()).padStart(2,"0");
+  var frac=serial-Math.floor(serial);
+  if(frac>0.00001)base+=" "+String(d.getUTCHours()).padStart(2,"0")+":"+
+    String(d.getUTCMinutes()).padStart(2,"0");
+  return base;
+}
 async function advParseXlsx(file,sheetName){
   var zip=advZipEntries(await file.arrayBuffer());
   var shared=[];
@@ -427,14 +723,19 @@ async function advParseXlsx(file,sheetName){
     if(keys.length)sheetText=await advZipText(zip,keys[0]);
   }
   if(!sheetText)throw new Error("XLSXのシート本体が見つかりません");
+  var dateStyles=await advExcelDateStyleIndexes(zip);
+  var sheetDom=advXml(sheetText);
   var rows=[];
-  advXml(sheetText).querySelectorAll("sheetData row").forEach(function(rowEl){
+  sheetDom.querySelectorAll("sheetData row").forEach(function(rowEl){
     var row=[];
     rowEl.querySelectorAll("c").forEach(function(cell){
       var col=advColIndex(cell.getAttribute("r"));
       var type=cell.getAttribute("t")||"";
       var value="";
-      if(type==="inlineStr")value=advXmlText(cell.querySelector("is"));
+      var formulaEl=cell.querySelector("f");
+      var formula=formulaEl?(formulaEl.textContent||"").trim():"";
+      if(formula)value="="+formula;
+      else if(type==="inlineStr")value=advXmlText(cell.querySelector("is"));
       else{
         var v=cell.querySelector("v");
         value=v?v.textContent||"":"";
@@ -443,13 +744,28 @@ async function advParseXlsx(file,sheetName){
         else if(type==="str"||type==="e")value=value;
         else if(value!==""&&!isNaN(Number(value))){
           var num=Number(value);
-          value=Number.isInteger(num)?String(num):String(Math.round(num*1e10)/1e10);
+          value=dateStyles[cell.getAttribute("s")||""]?advExcelSerialDate(num):
+            (Number.isInteger(num)?String(num):String(Math.round(num*1e10)/1e10));
         }
       }
       while(row.length<col)row.push("");
       row[col]=value;
     });
-    rows.push(row);
+    var rowIndex=parseInt(rowEl.getAttribute("r"),10);
+    if(isFinite(rowIndex)&&rowIndex>0){
+      while(rows.length<rowIndex-1)rows.push([]);
+      rows[rowIndex-1]=row;
+    }else rows.push(row);
+  });
+  sheetDom.querySelectorAll("mergeCell").forEach(function(mc){
+    var ref=(mc.getAttribute("ref")||"").split(":");
+    var a=tableRefIndex(ref[0]),b=tableRefIndex(ref[1]);
+    if(!a||!b||!rows[a.r])return;
+    var value=rows[a.r][a.c]||"";
+    for(var r=a.r;r<=b.r;r++){
+      while(rows.length<=r)rows.push([]);
+      for(var c=a.c;c<=b.c;c++)if(rows[r][c]===undefined||rows[r][c]==="")rows[r][c]=value;
+    }
   });
   return{rows:advNormalizeRows(rows),sheet:sheet.name,
     sheets:sheets.map(function(s){return s.name;})};
@@ -839,8 +1155,12 @@ function refreshAdvanced(){
     $("advTableRowH").value=table.rowH||700;
     $("advTableHeader").checked=table.header!==false;
     if($("advTableTotals"))$("advTableTotals").checked=!!table.showTotals;
+    advTableSyncMetaFrom(table);
+    advTableCursor={r:0,c:0};
+    advRenderTableGrid(true);
   }
   if(!table)advLastTableId=null;
+  advRenderTableGrid(false);
   wolfSyncPanel();
 
   var block=sel.filter(function(e){return e.type==="block";})[0];
@@ -880,6 +1200,7 @@ function bindAdvanced(){
     table.rowH=advNum("advTableRowH",700);
     table.header=$("advTableHeader").checked;
     table.showTotals=!!($("advTableTotals")&&$("advTableTotals").checked);
+    advTableApplyMeta(table);
     if(table.dataLinkId){
       var link=doc.dataLinks.filter(function(x){
         return x.id===table.dataLinkId;})[0];
@@ -892,6 +1213,91 @@ function bindAdvanced(){
     advPlaceTablePreset("finish");});
   if($("advTablePresetMaterial"))$("advTablePresetMaterial").addEventListener("click",function(){
     advPlaceTablePreset("material");});
+  if($("advTablePresetPlace"))$("advTablePresetPlace").addEventListener("click",function(){
+    advPlaceTablePreset($("advTablePresetSelect").value);});
+  document.querySelectorAll("[data-table-op]").forEach(function(btn){
+    btn.addEventListener("click",function(){advTableOperation(btn.dataset.tableOp);});
+  });
+  if($("advTableFromText"))$("advTableFromText").addEventListener("click",function(){
+    advTableUndoAt=0;advTableCommitDraft(advTableRowsFromPanel(),true);
+    toast("一括入力を表へ反映しました");});
+  if($("advTableCopyTsv"))$("advTableCopyTsv").addEventListener("click",function(){
+    var text=advRowsToText(advTableRowsFromPanel());
+    if(navigator.clipboard&&navigator.clipboard.writeText)
+      navigator.clipboard.writeText(text).then(function(){toast("TSVをコピーしました");},
+        function(){toast("コピーできませんでした");});
+    else{$("advTableCells").select();document.execCommand("copy");toast("TSVをコピーしました");}
+  });
+  if($("advTableAutoFit"))$("advTableAutoFit").addEventListener("click",advTableAutoFit);
+  if($("advTableSortAsc"))$("advTableSortAsc").addEventListener("click",function(){advTableSort(false);});
+  if($("advTableSortDesc"))$("advTableSortDesc").addEventListener("click",function(){advTableSort(true);});
+  if($("advTableAlign"))$("advTableAlign").addEventListener("change",function(){
+    advTableAligns[advTableCursor.c]=this.value;
+    advTableUndoAt=0;advTableCommitDraft(advTableRowsFromPanel(),false);
+    toast(tableColName(advTableCursor.c)+"列の配置を変更");});
+  if($("advTableColWidthSel"))$("advTableColWidthSel").addEventListener("change",function(){
+    advTableColWidths[advTableCursor.c]=Math.max(300,advNum("advTableColWidthSel",2400));
+    advTableUndoAt=0;advTableCommitDraft(advTableRowsFromPanel(),false);});
+  if($("advTableDecimals"))$("advTableDecimals").addEventListener("change",function(){
+    advTableUndoAt=0;advTableCommitDraft(advTableRowsFromPanel(),true);});
+  if($("advTableCells"))$("advTableCells").addEventListener("input",function(){
+    advRenderTableGrid(true);});
+  if($("advTableFormula")){
+    $("advTableFormula").addEventListener("input",function(){
+      var rows=advTableRowsFromPanel();
+      rows[advTableCursor.r][advTableCursor.c]=this.value;
+      advTableCommitDraft(rows,false);
+    });
+    $("advTableFormula").addEventListener("keydown",function(ev){
+      if(ev.key==="Enter"){ev.preventDefault();
+        advTableFocusCell(advTableCursor.r+1,advTableCursor.c);}
+    });
+  }
+  var grid=$("advTableGrid");
+  if(grid){
+    grid.addEventListener("focusin",function(ev){
+      var input=ev.target.closest("[data-table-r]");
+      if(!input)return;
+      advTableCursor={r:+input.dataset.tableR,c:+input.dataset.tableC};
+      advSyncTableCursorUI();
+    });
+    grid.addEventListener("input",function(ev){
+      var input=ev.target.closest("[data-table-r]");
+      if(!input)return;
+      var rows=advTableRowsFromPanel();
+      rows[+input.dataset.tableR][+input.dataset.tableC]=input.value;
+      advTableCursor={r:+input.dataset.tableR,c:+input.dataset.tableC};
+      advTableCommitDraft(rows,false);
+      advSyncTableCursorUI(rows);
+    });
+    grid.addEventListener("change",function(){advRenderTableGrid(true);});
+    grid.addEventListener("keydown",function(ev){
+      var input=ev.target.closest("[data-table-r]");
+      if(!input)return;
+      var r=+input.dataset.tableR,c=+input.dataset.tableC;
+      if(ev.key==="Enter"){
+        ev.preventDefault();advTableFocusCell(r+(ev.shiftKey?-1:1),c);
+      }else if(ev.ctrlKey&&ev.key.indexOf("Arrow")===0){
+        ev.preventDefault();
+        advTableFocusCell(r+(ev.key==="ArrowDown"?1:ev.key==="ArrowUp"?-1:0),
+          c+(ev.key==="ArrowRight"?1:ev.key==="ArrowLeft"?-1:0));
+      }
+    });
+    grid.addEventListener("paste",function(ev){
+      var text=ev.clipboardData&&ev.clipboardData.getData("text");
+      if(!text||(!/\t/.test(text)&&!/\r?\n/.test(text.trim())))return;
+      ev.preventDefault();
+      var pasted=advNormalizeRows(advParseDelimited(text));
+      var rows=advTableRowsFromPanel(),r0=advTableCursor.r,c0=advTableCursor.c;
+      var needR=r0+pasted.length,needC=c0+Math.max.apply(null,pasted.map(function(x){return x.length;}));
+      while(rows.length<needR)rows.push(Array(rows[0].length).fill(""));
+      rows.forEach(function(row){while(row.length<needC)row.push("");});
+      pasted.forEach(function(row,dr){row.forEach(function(cell,dc){
+        rows[r0+dr][c0+dc]=cell;});});
+      advTableUndoAt=0;advTableCommitDraft(rows,true);
+      toast("Excel貼り付けを"+pasted.length+"行反映しました");
+    });
+  }
   if($("advTableTotals"))$("advTableTotals").addEventListener("change",function(){
     var table=advSelected().filter(function(e){return e.type==="table";})[0];
     if(!table)return;
@@ -1115,6 +1521,39 @@ runSelfTests=function(){
       tableDisplayRows(d.entities[1]).length===2&&
       Engine.bbox(d.entities[1]).miny===1000-700*2;
   });
+  check("表数式：参照・範囲・IF・SUM(COL)",function(){
+    var tb={type:"table",header:true,decimals:0,rows:[
+      ["品名","数量","単価","金額"],
+      ["A","2","1,500","=B2*C2"],["B","3","200","=B3*C3"],
+      ["合計","","","=SUM(D2:D3)"],["判定","","","=IF(D4>=3600,\"済\",\"未\")"],
+      ["列合計","","","=SUM(COL)"]]};
+    var out=tableComputedRows(tb);
+    return out[1][3]==="3,000"&&out[3][3]==="3,600"&&out[4][3]==="済"&&
+      out[5][3]==="7,200";
+  });
+  check("表数式：循環・ゼロ除算・配置",function(){
+    var tb={type:"table",header:true,aligns:["left","center"],rows:[
+      ["項目","値"],["循環","=B2"],["除算","=1/0"],["平均","=AVERAGE(B2:B4)"]]};
+    var out=tableComputedRows(tb);
+    return out[1][1]==="#CYCLE!"&&out[2][1]==="#DIV/0!"&&
+      tableCellAlign(tb,1,0,"A",false)==="left"&&
+      tableCellAlign(tb,1,1,"2",false)==="center"&&
+      tableCellAlign({header:true,rows:tb.rows},1,1,"2",false)==="right";
+  });
+  check("表入力：引用符付きTSV・空行・参照シフト",function(){
+    var rows=advNormalizeRows(advParseDelimited('項目\t備考\n"A\t1"\t"=B2"\n\t\nB\t2'));
+    var shifted=advShiftFormulaRefs([["=SUM(B2:B3)"]],"row",2,1);
+    var deleted=advShiftFormulaRefs([["=B2"]],"row",1,-1,1);
+    return rows.length===4&&rows[1][0]==="A\t1"&&rows[2][0]===""&&
+      shifted[0][0]==="=SUM(B3:B4)"&&deleted[0][0]==="#REF!";
+  });
+  check("表プリセット：見積金額と検査表",function(){
+    var out=tableComputedRows({rows:Engine.clone(TABLE_PRESETS.estimate.rows),
+      header:true,decimals:0});
+    return out[1][4]==="3,000"&&out[4][4]==="11,000"&&
+      TABLE_PRESETS.inspection.rows.length===5&&
+      TABLE_PRESETS.ky.rows[0][0]==="危険要因";
+  });
   check("パージ対象判定（未使用定義）",function(){
     var used={};
     doc.entities.forEach(function(e){
@@ -1147,4 +1586,5 @@ scheduleAutosave=function(){
 };
 bindAdvanced();
 refreshAdvanced();
+advRenderTableGrid(true);
 runSelfTests();

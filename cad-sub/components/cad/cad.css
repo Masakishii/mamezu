@@ -179,3 +179,17 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .vplayerrow .sw{width:15px;height:15px;border-radius:4px;flex:none;border:1px solid #0008}
 .vplayerrow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
 .vplayerrow input{width:19px;height:19px;accent-color:var(--acc)}
+
+
+/* 表入力 v10: グリッド編集 */
+.tableGrid{max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#0f141d}
+.tableGrid table{border-collapse:collapse;min-width:100%;font-size:12px}
+.tableGrid th,.tableGrid td{border:1px solid var(--line);padding:0;min-width:76px}
+.tableGrid th{background:var(--panel2);color:var(--mut);padding:4px 6px;font-family:var(--mono);font-weight:700;position:sticky;top:0;z-index:1}
+.tableGrid th.rowhead{left:0;z-index:2;min-width:34px}
+.tableGrid td input{width:100%;min-width:76px;min-height:32px;border:none;border-radius:0;background:transparent;padding:5px 6px;color:var(--ink)}
+.tableGrid td input:focus{outline:2px solid var(--acc);outline-offset:-2px;background:#0e3a47}
+.tableGrid td.formula input{color:#a5f3fc}
+.tableGrid td .computed{display:block;padding:0 6px 4px;color:var(--mut);font-family:var(--mono);font-size:11px;text-align:right}
+.tableOps button{font-size:12px;padding:5px 4px}
+#advTableFormula{font-family:var(--mono)}

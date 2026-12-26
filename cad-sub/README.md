@@ -61,4 +61,7 @@ npm run start   # http://127.0.0.1:3006/ → /cad、health は /api/health
 更新時は `npm run build` の postbuild が public/ と .next/static/ を
 standalone へ自動コピーする（コピー漏れでCSS・cad-assetsが404になり
 表示崩れ＋自己テスト18/22になった事故の再発防止、2026-12-25）。
-適用確認は health の `ui: "files-guide-layer-cat-fun-layout-adv-v8"` と自己テスト41/41。
+適用確認は health の `ui: "files-guide-layer-cat-fun-layout-adv-wolf-table-v10"` と自己テスト全合格。
+
+
+表入力 v10: 拡張タブでグリッド編集・数式（=B2*C2、=SUM(C2:C9)、=SUM(COL)、IF等）、行列操作、Excel範囲貼り付け、プリセット7種が使えます。

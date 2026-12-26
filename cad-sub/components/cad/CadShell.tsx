@@ -405,8 +405,62 @@ export default function CadShell() {
                 <button id="advTablePresetFinish">仕上表プリセットを配置</button>
                 <button id="advTablePresetMaterial">材料数量集計表プリセットを配置（合計行付き）</button>
               </div>
-              <label className="note">セル内容（タブ／カンマ区切り、Excelから貼り付け可）
+              <div className="row">
+                <select id="advTablePresetSelect" defaultValue="estimate">
+                  <option value="estimate">見積・金額表（数量×単価）</option>
+                  <option value="inspection">検査・確認表</option>
+                  <option value="equipment">機器・資材一覧</option>
+                  <option value="ky">KY・危険予知表</option>
+                  <option value="progress">工程・進捗表</option>
+                </select>
+                <button id="advTablePresetPlace">選択プリセットを配置</button>
+              </div>
+              <p className="note">セルに数式を入れられます。例：<b>=C2*D2</b>、<b>=SUM(C2:C9)</b>、<b>=SUM(COL)</b>、<b>=AVERAGE(B2:B9)</b>、<b>=IF(C2&gt;0,&quot;済&quot;,&quot;未&quot;)</b>。表示・印刷・CSV・DXF/SVGは計算結果、保存JSONは数式を保持します。</p>
+              <div className="grid2">
+                <label className="note">選択セル<input id="advTableCellRef" defaultValue="A1" readOnly /></label>
+                <label className="note">小数桁<select id="advTableDecimals" defaultValue="">
+                  <option value="">自動</option><option value="0">0桁</option>
+                  <option value="1">1桁</option><option value="2">2桁</option>
+                  <option value="3">3桁</option><option value="4">4桁</option></select></label>
+              </div>
+              <label className="note">数式バー（選択セルの入力値）
+                <input id="advTableFormula" placeholder="例：=SUM(C2:C9)" /></label>
+              <div id="advTableGrid" className="tableGrid" aria-label="表セル編集"></div>
+              <div className="row tableOps">
+                <button data-table-op="rowAbove">↑行挿入</button>
+                <button data-table-op="rowBelow">↓行挿入</button>
+                <button data-table-op="rowDelete">行削除</button>
+                <button data-table-op="rowDuplicate">行複製</button>
+              </div>
+              <div className="row tableOps">
+                <button data-table-op="colLeft">←列挿入</button>
+                <button data-table-op="colRight">列挿入→</button>
+                <button data-table-op="colDelete">列削除</button>
+                <button data-table-op="colDuplicate">列複製</button>
+              </div>
+              <div className="row tableOps">
+                <button data-table-op="clearCell">セル消去</button>
+                <button data-table-op="clearRow">行を空に</button>
+                <button data-table-op="clearCol">列を空に</button>
+                <button data-table-op="transpose">行列入替</button>
+              </div>
+              <div className="grid2">
+                <label className="note">選択列の配置<select id="advTableAlign" defaultValue="">
+                  <option value="">自動（数値=右）</option><option value="left">左</option>
+                  <option value="center">中央</option><option value="right">右</option></select></label>
+                <label className="note">選択列幅 mm<input type="number" id="advTableColWidthSel" defaultValue="2400" min="300" step="100" /></label>
+              </div>
+              <div className="row">
+                <button id="advTableAutoFit">列幅を内容に合わせる</button>
+                <button id="advTableSortAsc">選択列で昇順</button>
+                <button id="advTableSortDesc">選択列で降順</button>
+              </div>
+              <label className="note">一括入力（タブ／カンマ区切り、Excelから貼り付け可。グリッドへも直接貼り付け可）
                 <textarea id="advTableCells" rows={5} defaultValue={"項目\t数量\nカラーコーン\t2\nクレーン\t1"} /></label>
+              <div className="row">
+                <button id="advTableFromText">一括入力をグリッドへ反映</button>
+                <button id="advTableCopyTsv">表をTSVコピー（Excel貼付用）</button>
+              </div>
               <div className="row">
                 <button data-adv-tool="tableTool">表を配置 TB</button>
                 <button id="advTableApply">選択中の表へ反映</button>

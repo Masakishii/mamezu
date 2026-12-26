@@ -210,7 +210,10 @@ function handleDrawClick(pick,ev){
         colW:+($("advTableColW")&&$("advTableColW").value)||2400,
         rowH:+($("advTableRowH")&&$("advTableRowH").value)||700,
         size:defaults.textSize,header:!$("advTableHeader")||$("advTableHeader").checked,
-        showTotals:!!($("advTableTotals")&&$("advTableTotals").checked)});
+        showTotals:!!($("advTableTotals")&&$("advTableTotals").checked),
+        aligns:typeof advTableAligns!=="undefined"?advTableAligns.slice():[],
+        colWidths:typeof advTableColWidths!=="undefined"&&advTableColWidths.length?advTableColWidths.slice():undefined,
+        decimals:$("advTableDecimals")&&$("advTableDecimals").value!==""?+$("advTableDecimals").value:undefined});
       commitEntity(tb,"表を配置（"+rows.length+"行"+(tb.showTotals?"・合計行あり":"")+"）");break;}
     case "stickyTool": {
       var sopts=typeof advStickyOpts==="function"?advStickyOpts():

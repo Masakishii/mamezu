@@ -9,6 +9,6 @@ export function GET() {
     route: "/cad",
     unit: "mm",
     nextcloud: "not-connected",
-    ui: "files-guide-layer-cat-fun-layout-adv-wolf-v9",
+    ui: "files-guide-layer-cat-fun-layout-adv-wolf-table-v10",
   });
 }
